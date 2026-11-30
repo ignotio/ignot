@@ -1,0 +1,64 @@
+{
+  "format": 1,
+  "examId": "stump-2026-11-29",
+  "model": "anthropic/claude-haiku-5.5",
+  "records": [
+    {
+      "model": "anthropic/claude-haiku-5.5",
+      "track": "same-budget",
+      "questionId": "q01",
+      "raw": "Working it through.\nANSWER: Canberra",
+      "extracted": "Canberra",
+      "correct": true,
+      "costNanoUsd": 1833000,
+      "promptTokens": 140,
+      "completionTokens": 940,
+      "maxTokens": 4000,
+      "latencyMs": 2350,
+      "finishReason": "stop"
+    },
+    {
+      "model": "anthropic/claude-haiku-5.5",
+      "track": "same-budget",
+      "questionId": "q02",
+      "raw": "",
+      "extracted": "",
+      "correct": false,
+      "costNanoUsd": 0,
+      "promptTokens": 0,
+      "completionTokens": 0,
+      "maxTokens": 0,
+      "latencyMs": 1200,
+      "finishReason": null,
+      "error": "the budget does not buy a useful answer from this model"
+    },
+    {
+      "model": "anthropic/claude-haiku-5.5",
+      "track": "same-budget",
+      "questionId": "q03",
+      "raw": "Working it through.\nANSWER: e",
+      "extracted": "e",
+      "correct": true,
+      "costNanoUsd": 1833000,
+      "promptTokens": 140,
+      "completionTokens": 940,
+      "maxTokens": 4000,
+      "latencyMs": 2350,
+      "finishReason": "stop"
+    },
+    {
+      "model": "anthropic/claude-haiku-5.5",
+      "track": "same-budget",
+      "questionId": "q04",
+      "raw": "Working it through.\nANSWER: Uranus",
+      "extracted": "Uranus",
+      "correct": true,
+      "costNanoUsd": 1833000,
+      "promptTokens": 140,
+      "completionTokens": 940,
+      "maxTokens": 4000,
+      "latencyMs": 2350,
+      "finishReason": "stop"
+    }
+  ]
+}

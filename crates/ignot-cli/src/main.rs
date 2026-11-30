@@ -7,6 +7,7 @@ mod commands;
 mod files;
 mod net;
 mod run;
+mod stump;
 
 use std::io::{self, ErrorKind, Write};
 use std::process::ExitCode;
@@ -86,7 +87,8 @@ fn main() -> ExitCode {
     let cli = args::Cli::parse();
     let api_key = std::env::var("OPENROUTER_API_KEY").ok();
     let mut out = Terminal { inner: io::stdout(), gone: false };
-    match commands::run(cli.command, &net::Internet::new(), api_key.as_deref(), ignot_core::chain::RECORD, &mut out) {
+    let trust = commands::Trust { record: ignot_core::chain::RECORD, stump_box: ignot_core::chain::STUMP_BOX };
+    match commands::run(cli.command, &net::Internet::new(), api_key.as_deref(), trust, &mut out) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(e) => {

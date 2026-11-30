@@ -132,23 +132,70 @@ pub struct Node<'a> {
     rpc: String,
 }
 
+/// A number in an answer of a node: `0x` and hex digits.
+fn quantity(value: &Value) -> Option<u64> {
+    let digits =
+        value.as_str()?.strip_prefix("0x").filter(|d| !d.is_empty() && d.bytes().all(|c| c.is_ascii_hexdigit()))?;
+    u64::from_str_radix(digits, 16).ok()
+}
+
 impl<'a> Node<'a> {
     /// Connects to `rpc`, or to the chain's public node, and makes sure it serves the chain asked for.
     pub fn connect(world: &'a dyn World, rpc: Option<&str>, chain_id: u64) -> Result<Self> {
         let Some(rpc) = rpc.or(public_node(chain_id)) else {
             bail!("no public node is known for chain {chain_id}: give one with --rpc")
         };
-        let served = rpc_call(world, rpc, "eth_chainId", json!([]))?;
-        let served = served.as_str().and_then(|hex| u64::from_str_radix(hex.trim_start_matches("0x"), 16).ok());
+        let (node, served) = Self::open(world, rpc)?;
         if served != Some(chain_id) {
             bail!("the node at {rpc} serves another chain than {chain_id}");
         }
-        Ok(Self { world, rpc: rpc.to_string() })
+        Ok(node)
+    }
+
+    /// Connects to `rpc`, and asks it which chain it serves.
+    pub fn open(world: &'a dyn World, rpc: &str) -> Result<(Self, Option<u64>)> {
+        let served = quantity(&rpc_call(world, rpc, "eth_chainId", json!([]))?);
+        Ok((Self { world, rpc: rpc.to_string() }, served))
     }
 
     /// The receipt of a transaction as the node gives it, as JSON text; `null` when it knows none.
     pub fn receipt(&self, tx: &str) -> Result<String> {
         Ok(rpc_call(self.world, &self.rpc, "eth_getTransactionReceipt", json!([tx]))?.to_string())
+    }
+
+    /// The newest block the node has: its number, and its time in Unix seconds.
+    pub fn head(&self) -> Result<(u64, u64)> {
+        let block = rpc_call(self.world, &self.rpc, "eth_getBlockByNumber", json!(["latest", false]))?;
+        match (quantity(&block["number"]), quantity(&block["timestamp"])) {
+            (Some(number), Some(time)) => Ok((number, time)),
+            _ => bail!("the node at {} gave no newest block with its number and time", self.rpc),
+        }
+    }
+
+    /// The events of `contract` with these topics in blocks `from` to `to`, as the node gives them: JSON text.
+    pub fn logs(&self, contract: &str, topics: &[&str], from: u64, to: u64) -> Result<String> {
+        let filter = json!({"address": contract, "topics": topics, "fromBlock": format!("0x{from:x}"), "toBlock": format!("0x{to:x}")});
+        let logs = rpc_call(self.world, &self.rpc, "eth_getLogs", json!([filter]))?;
+        if !logs.is_array() {
+            bail!("the node at {} answered eth_getLogs with something that is not a list", self.rpc);
+        }
+        Ok(logs.to_string())
+    }
+
+    /// What calling `contract` with `data` returns at `block`, or at the newest block, as the node gives it: `0x`
+    /// and hex.
+    pub fn call(&self, contract: &str, data: &str, block: Option<u64>) -> Result<String> {
+        let at = block.map_or_else(|| json!("latest"), |number| json!(format!("0x{number:x}")));
+        let answer = rpc_call(self.world, &self.rpc, "eth_call", json!([{"to": contract, "data": data}, at]))?;
+        answer
+            .as_str()
+            .map(String::from)
+            .with_context(|| format!("the node at {} answered eth_call without data", self.rpc))
+    }
+
+    /// Where the node is.
+    pub fn url(&self) -> &str {
+        &self.rpc
     }
 }
 

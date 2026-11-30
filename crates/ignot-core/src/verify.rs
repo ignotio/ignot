@@ -87,26 +87,27 @@ pub struct Report {
     pub exam: Option<Exam>,
 }
 
+/// The checks made so far, in order.
 #[derive(Default)]
-struct Checks(Vec<Check>);
+pub(crate) struct Checks(Vec<Check>);
 
 impl Checks {
-    fn test(&mut self, name: &'static str, ok: bool) -> bool {
+    pub(crate) fn test(&mut self, name: &'static str, ok: bool) -> bool {
         self.0.push(Check { name, ok, skipped: false, detail: None });
         ok
     }
 
-    fn add(&mut self, name: &'static str, outcome: std::result::Result<(), String>) -> bool {
+    pub(crate) fn add(&mut self, name: &'static str, outcome: std::result::Result<(), String>) -> bool {
         let ok = outcome.is_ok();
         self.0.push(Check { name, ok, skipped: false, detail: outcome.err() });
         ok
     }
 
-    fn skip(&mut self, name: &'static str, why: impl Into<String>) {
+    pub(crate) fn skip(&mut self, name: &'static str, why: impl Into<String>) {
         self.0.push(Check { name, ok: true, skipped: true, detail: Some(why.into()) });
     }
 
-    fn report(self, state: State, exam: Option<Exam>) -> Report {
+    pub(crate) fn report(self, state: State, exam: Option<Exam>) -> Report {
         Report { ok: self.0.iter().all(|check| check.ok), state, checks: self.0, exam }
     }
 }

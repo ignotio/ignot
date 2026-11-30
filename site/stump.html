@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Stump - ignot</title>
+<meta name="description" content="Burn $IGNOT to put a sealed question of your own to the AI panel. A round every day at 14:00 UTC, and every answer goes public.">
+<meta property="og:title" content="Stump - ignot">
+<meta property="og:description" content="Burn $IGNOT to put a sealed question of your own to the AI panel. A round every day at 14:00 UTC, and every answer goes public.">
+<!--part:head-->
+<script type="module" src="/src/stump.ts"></script>
+</head>
+<body>
+<!--part:nav-->
+<main class="page stump-page">
+  <div class="wrap">
+    <h1>Stump them.</h1>
+    <p class="lead">Burn $IGNOT to put one question of your own to the AI panel. It stays sealed until the round, and every answer is published.</p>
+
+    <div class="live" role="group" aria-label="The round taking questions">
+      <div>
+        <p class="live-label">Taking questions for</p>
+        <p class="live-big" id="live-date"></p>
+        <p class="live-sub" id="live-round"></p>
+      </div>
+      <div>
+        <p class="live-label">Entries close in</p>
+        <p class="live-big" id="live-left" role="timer"></p>
+        <p class="live-sub" id="live-closes"></p>
+      </div>
+      <div>
+        <p class="live-label">Questions in</p>
+        <p class="live-big"><span id="live-n">-</span><small> of 10</small></p>
+        <p class="live-meter" id="live-meter" aria-hidden="true"></p>
+        <p class="live-sub" id="live-state"></p>
+      </div>
+    </div>
+
+    <div class="stump-grid">
+      <div>
+        <h2>The rules</h2>
+        <ul class="rules terms">
+          <li><b>250,000 $IGNOT a question.</b> Burned: it goes straight from your wallet to the dead address. StumpBox never holds a token.</li>
+          <li><b>10 questions a round, at most.</b> Once a round has ten, StumpBox refuses the next one before anything burns.</li>
+          <li><b>A round every day at 14:00 UTC.</b> Except Tuesdays, which are exam night.</li>
+          <li><b>Entries close at 13:50 UTC.</b> Ten minutes before the round opens.</li>
+          <li><b>Sealed until the round.</b> This page locks your question to the round's drand signature. Nobody can read it before 14:00 UTC, us included.</li>
+          <li><b>English only.</b> Questions and answers are plain English text. The curly quotes, dashes and ellipses a phone types are sealed as plain ones; accents, emoji and other alphabets are refused.</li>
+          <li><b>Screened before any model sees it.</b> No links, @handles or instructions aimed at the models, and no repeat of a question already in this round; then a content check. A question that fails is withheld, with its reason. Withheld questions still burn, so this page will not seal one that breaks a fixed rule.</li>
+          <li><b>Your answer is the key.</b> Answers are matched word for word, with letter case, spaces and commas ignored, so ask for a one-word or one-number answer. If no model matches yours, you stumped them. ignot does not check your answer: a wrong one marks every model wrong, and stumps them all.</li>
+          <li><b>Every answer goes public.</b> Your question, your answer, and each model's answer with its mark, here and in the repository.</li>
+        </ul>
+      </div>
+
+      <form class="stump-form" id="stump-form" novalidate>
+        <h2>Your question</h2>
+        <label for="q">The question</label>
+        <textarea id="q" rows="7" placeholder="One question with one short, exact answer" aria-describedby="q-count"></textarea>
+        <p class="count" id="q-count">0 / 1,000</p>
+        <label for="a">Your answer: the key the models are marked against</label>
+        <input id="a" type="text" autocomplete="off" placeholder="The answer you expect" aria-describedby="a-hint a-count">
+        <p class="field-foot"><span class="key-hint" id="a-hint"><span>Matched word for word, with letter case, spaces and commas ignored.</span> <span>Ask for one word or one number.</span></span><span class="count" id="a-count">0 / 80</span></p>
+        <ol class="flow" id="flow"></ol>
+        <div class="tool-actions"><button class="button light" id="go" type="submit">Seal it</button></div>
+        <p class="say" id="say" aria-live="polite"></p>
+      </form>
+    </div>
+
+    <h2>Past rounds</h2>
+    <p class="lead">Each question, its author's answer, and what every model on the panel answered. A question no model matched stumped them. ignot does not check the author's answer, so a wrong one marks every model wrong.</p>
+    <ol class="rounds" id="rounds"></ol>
+  </div>
+</main>
+<!--part:footer-->
+</body>
+</html>

@@ -12,9 +12,25 @@ pub enum GradeKind {
     Exact,
     /// The same words as the key, split at spaces and commas, ignoring letter case.
     Tokens,
+    /// The key a Stump author wrote: compared as [`GradeKind::Tokens`] once the sentence punctuation that ends
+    /// an answer, and the quotes, backticks and emphasis that wrap one, are taken off it and off the reply's
+    /// answer. A key is a person's sentence, not a generator's string, so "Canberra." is "Canberra".
+    Stump,
 }
 
 const MARKER: &str = "ANSWER:";
+/// What may wrap an answer: quotes, backticks, markdown emphasis.
+const WRAPPING: [char; 5] = ['"', '\'', '`', '*', '_'];
+/// What may end one, after its last word.
+const ENDING: [char; 6] = ['.', ',', ';', ':', '!', '?'];
+
+/// An answer without what wraps it or ends its sentence. One that is nothing else, such as "?", stays as it is.
+fn bare(text: &str) -> &str {
+    let inner = text
+        .trim_start_matches(|c: char| c.is_whitespace() || WRAPPING.contains(&c))
+        .trim_end_matches(|c: char| c.is_whitespace() || WRAPPING.contains(&c) || ENDING.contains(&c));
+    if inner.is_empty() { text } else { inner }
+}
 
 /// The answer in a reply: what follows the last `ANSWER:` up to the end of that line, without the quotes,
 /// backticks, stars and spaces a model may wrap around it. Empty when the reply has no such line.
@@ -35,6 +51,7 @@ pub fn grade(kind: GradeKind, expected: &str, got: &str) -> bool {
     }
     match kind {
         GradeKind::Exact => got == expected,
+        GradeKind::Stump => grade(GradeKind::Tokens, bare(expected), bare(got)),
         GradeKind::Tokens => {
             let mut a = tokens(got);
             let mut b = tokens(expected).peekable();
@@ -159,6 +176,30 @@ mod tests {
         assert!(!grade(GradeKind::Tokens, "1 2 3", "1 2 3 4"));
         assert!(!grade(GradeKind::Tokens, "1 2 3", "1 2 4"));
         assert!(!grade(GradeKind::Tokens, "1 2 3", ""));
+    }
+
+    #[test]
+    fn a_stump_key_ignores_the_punctuation_around_an_answer() {
+        for got in ["Canberra", "Canberra.", "canberra!", "**Canberra**.", "\"Canberra.\"", "`Canberra`", "_Canberra_?"]
+        {
+            assert!(grade(GradeKind::Stump, "Canberra", got), "{got}");
+            assert!(grade(GradeKind::Stump, "Canberra.", got), "{got}");
+        }
+        assert!(grade(GradeKind::Stump, "'Rock 'n' roll'", "rock 'n' roll."));
+        assert!(grade(GradeKind::Stump, "U.S.A.", "U.S.A"));
+        assert!(grade(GradeKind::Stump, "3, 4, N", "3,4,n;"));
+        // Only the ends change: the words must still be the key's.
+        for got in ["Canberra city.", "Canber.ra", "Sydney.", "3.5", "", "."] {
+            assert!(!grade(GradeKind::Stump, "Canberra", got), "{got}");
+        }
+        assert!(!grade(GradeKind::Stump, "3", "3.5"));
+        // A key that is punctuation alone is matched as it is.
+        assert!(grade(GradeKind::Stump, "?", "?"));
+        assert!(!grade(GradeKind::Stump, "?", "!"));
+        assert!(!grade(GradeKind::Stump, "", ""));
+        // The exams' own kinds are untouched: published exams are graded again with them.
+        assert!(!grade(GradeKind::Tokens, "Canberra", "Canberra."));
+        assert!(!grade(GradeKind::Exact, "Canberra", "Canberra."));
     }
 
     #[test]

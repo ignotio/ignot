@@ -9,18 +9,22 @@ interface IERC20Like {
 /// @notice Anyone may add a question to an upcoming exam by burning a fixed amount of the token.
 /// The question arrives already timelock-encrypted by the submitter, so nobody can read it before the exam opens.
 /// The contract never holds tokens: the burn goes straight from the submitter to the dead address.
+/// An exam takes at most `maxPerExam` questions, so nobody burns tokens for a question that would not run.
 contract StumpBox {
     address public constant BURN = 0x000000000000000000000000000000000000dEaD;
     uint256 public constant MAX_CIPHERTEXT = 4096;
 
     IERC20Like public immutable token;
     uint256 public immutable burnAmount;
+    uint256 public immutable maxPerExam;
 
     address public owner;
     address public pendingOwner;
     address public sealer;
     /// @notice Submissions for an exam close at this unix time; 0 means closed.
     mapping(bytes32 examId => uint64) public deadline;
+    /// @notice How many questions an exam has taken so far.
+    mapping(bytes32 examId => uint256) public submissions;
 
     event Submitted(bytes32 indexed examId, address indexed submitter, bytes32 ciphertextHash, bytes ciphertext);
     event DeadlineSet(bytes32 indexed examId, uint64 deadline);
@@ -35,6 +39,7 @@ contract StumpBox {
     error NotAContract();
     error Closed();
     error BadLength();
+    error Full();
     error BurnFailed();
 
     modifier onlyOwner() {
@@ -47,12 +52,13 @@ contract StumpBox {
         _;
     }
 
-    constructor(IERC20Like token_, uint256 burnAmount_, address initialSealer) {
-        if (burnAmount_ == 0 || initialSealer == address(0)) revert ZeroValue();
+    constructor(IERC20Like token_, uint256 burnAmount_, uint256 maxPerExam_, address initialSealer) {
+        if (burnAmount_ == 0 || maxPerExam_ == 0 || initialSealer == address(0)) revert ZeroValue();
         // A call to an address without code "succeeds" with no data, which would make every burn a silent no-op.
         if (address(token_).code.length == 0) revert NotAContract();
         token = token_;
         burnAmount = burnAmount_;
+        maxPerExam = maxPerExam_;
         owner = msg.sender;
         sealer = initialSealer;
         emit OwnershipTransferred(address(0), msg.sender);
@@ -68,13 +74,18 @@ contract StumpBox {
         uint64 d = deadline[examId];
         if (d == 0 || block.timestamp >= d) revert Closed();
         if (ciphertext.length == 0 || ciphertext.length > MAX_CIPHERTEXT) revert BadLength();
+        // Counted before the token is called and checked before anything burns; a revert undoes both.
+        uint256 taken = submissions[examId];
+        if (taken >= maxPerExam) revert Full();
+        submissions[examId] = taken + 1;
         _burnFrom(msg.sender);
         emit Submitted(examId, msg.sender, keccak256(ciphertext), ciphertext);
     }
 
     /// Accepts tokens that return true and tokens that return nothing; rejects false and reverts.
     function _burnFrom(address from) private {
-        (bool ok, bytes memory data) = address(token).call(abi.encodeCall(IERC20Like.transferFrom, (from, BURN, burnAmount)));
+        (bool ok, bytes memory data) =
+            address(token).call(abi.encodeCall(IERC20Like.transferFrom, (from, BURN, burnAmount)));
         if (!ok || (data.length != 0 && (data.length != 32 || !abi.decode(data, (bool))))) revert BurnFailed();
     }
 

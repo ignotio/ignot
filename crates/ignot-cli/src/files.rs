@@ -2,13 +2,14 @@
 //!
 //! One exam is one folder: `manifest.json` and `exam.age` from the moment it is sealed; `exam.json`,
 //! `answers/` and `results.json` once it has opened. While models are being asked, `run.partial.jsonl` holds
-//! the answers that are in; it is gone when they are saved.
+//! the answers that are in; it is gone when they are saved. A Stump round's folder holds `submissions.json` in
+//! place of the manifest, the sealed file and the exam: the round's questions were sealed one by one, on chain.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use ignot_core::results::AnswerFile;
 use serde::Serialize;
 
@@ -18,6 +19,8 @@ pub struct Paths {
     pub exam: PathBuf,
     pub answers: PathBuf,
     pub results: PathBuf,
+    /// A Stump round's submissions, opened and screened.
+    pub submissions: PathBuf,
     /// The answers of a run that is under way, or that was cut short.
     pub journal: PathBuf,
     /// The file a run locks while it is under way.
@@ -31,6 +34,7 @@ pub fn paths(dir: &Path) -> Paths {
         exam: dir.join("exam.json"),
         answers: dir.join("answers"),
         results: dir.join("results.json"),
+        submissions: dir.join("submissions.json"),
         journal: dir.join("run.partial.jsonl"),
         lock: dir.join("run.partial.lock"),
     }
@@ -49,7 +53,7 @@ pub fn read_text(path: &Path) -> Result<String> {
     fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))
 }
 
-fn read_if_there(path: &Path) -> Result<Option<String>> {
+pub fn read_if_there(path: &Path) -> Result<Option<String>> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
@@ -60,38 +64,69 @@ fn read_if_there(path: &Path) -> Result<Option<String>> {
 pub fn load(dir: &Path) -> Result<ExamFiles> {
     let at = paths(dir);
     let sealed = fs::read(&at.sealed).with_context(|| format!("cannot read {}", at.sealed.display()))?;
-    let answers = match fs::read_dir(&at.answers) {
+    Ok(ExamFiles {
+        manifest: read_text(&at.manifest)?,
+        sealed,
+        exam: read_if_there(&at.exam)?,
+        answers: load_answers(dir)?,
+        results: read_if_there(&at.results)?,
+    })
+}
+
+/// Every answer file in a folder's `answers`, by name; none when there is no such folder.
+pub fn load_answers(dir: &Path) -> Result<Option<Vec<String>>> {
+    let folder = paths(dir).answers;
+    match fs::read_dir(&folder) {
         Ok(entries) => {
             let mut files = Vec::new();
             for entry in entries {
-                let path = entry.with_context(|| format!("cannot list {}", at.answers.display()))?.path();
+                let path = entry.with_context(|| format!("cannot list {}", folder.display()))?.path();
                 if path.extension().is_some_and(|extension| extension == "json") {
                     files.push(path);
                 }
             }
             files.sort();
-            Some(files.iter().map(|path| read_text(path)).collect::<Result<Vec<_>>>()?)
+            Ok(Some(files.iter().map(|path| read_text(path)).collect::<Result<Vec<_>>>()?))
         }
-        Err(e) if e.kind() == ErrorKind::NotFound => None,
-        Err(e) => return Err(e).with_context(|| format!("cannot list {}", at.answers.display())),
-    };
-    Ok(ExamFiles {
-        manifest: read_text(&at.manifest)?,
-        sealed,
-        exam: read_if_there(&at.exam)?,
-        answers,
-        results: read_if_there(&at.results)?,
-    })
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).with_context(|| format!("cannot list {}", folder.display())),
+    }
 }
 
-/// Writes a file that must not exist yet: nothing a command writes this way ever replaces something.
+/// Writes a file that must not exist yet: nothing a command writes this way ever replaces something. The text is
+/// written under another name in the same folder and takes its own name only once it is whole, so a crash
+/// never leaves part of a file under the name, for a later run to stall on.
 pub fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
-    create(path, false)?.write_all(bytes).with_context(|| format!("cannot write {}", path.display()))
+    write_whole(path, bytes, false)
 }
 
 /// Like [`write_new`], for a file only its owner may read.
 pub fn write_new_private(path: &Path, bytes: &[u8]) -> Result<()> {
-    create(path, true)?.write_all(bytes).with_context(|| format!("cannot write {}", path.display()))
+    write_whole(path, bytes, true)
+}
+
+fn write_whole(path: &Path, bytes: &[u8], private: bool) -> Result<()> {
+    let refused = || anyhow!("{} already exists; move it away first", path.display());
+    if path.exists() {
+        return Err(refused());
+    }
+    let mut partial = path.as_os_str().to_owned();
+    partial.push(format!(".{}.partial", std::process::id()));
+    let partial = PathBuf::from(partial);
+    let mut file = create(&partial, private)?;
+    let written = file.write_all(bytes);
+    // A volume that cannot sync, as some network mounts cannot, still has the text.
+    file.sync_all().ok();
+    drop(file);
+    // A link, unlike a rename, never replaces a file that is there: the name appears now, with the whole text.
+    let linked = written.and_then(|()| fs::hard_link(&partial, path));
+    // The other name is the same file once linked, or a part of one that is of no use to anyone.
+    let _ = fs::remove_file(&partial);
+    match linked {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Err(refused()),
+        Err(e) => Err(e).with_context(|| format!("cannot write {}", path.display())),
+    }
 }
 
 fn create(path: &Path, private: bool) -> Result<fs::File> {
@@ -244,6 +279,11 @@ pub mod tests {
         assert!(error.contains("already exists"), "{error}");
         assert_eq!(fs::read(&path).unwrap(), b"first");
         assert!(write_new_private(&path, b"third").is_err());
+        // Written under another name first, which is gone once the file has its own.
+        let names: Vec<_> = fs::read_dir(&scratch.0).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        assert_eq!(names, ["a.txt"]);
+        assert!(write_new(&scratch.path("no such folder/a.txt"), b"x").is_err());
+        assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 1);
     }
 
     #[cfg(unix)]

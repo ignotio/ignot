@@ -20,6 +20,7 @@ pub mod merkle;
 pub mod results;
 pub mod rng;
 pub mod seal;
+pub mod stump;
 pub mod timelock;
 pub mod verify;
 

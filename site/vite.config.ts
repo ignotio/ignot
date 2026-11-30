@@ -152,11 +152,217 @@ function folder(id: string) {
   const files = ["manifest.json", "exam.age", ...(has("exam.json") ? ["exam.json"] : []), ...(results ? ["results.json"] : []), ...answers.map((name) => `answers/${name}`)];
   return { id, dir, manifest, results, files };
 }
+// A Stump round's folder (below) is not an exam, whatever it holds: it is never listed as one.
 const folders = () =>
   readdirSync(examsDir)
-    .filter((id) => ID.test(id) && existsSync(join(examsDir, id, "manifest.json")))
+    .filter((id) => ID.test(id) && !STUMP_ID.test(id) && existsSync(join(examsDir, id, "manifest.json")))
     .sort()
     .map(folder);
+
+// ---- Stump: a round's folder, exams/stump-YYYY-MM-DD, as the round runner writes it after the round
+// (crates/ignot-core/src/stump.rs: Round, RoundResults): submissions.json, answers/ and results.json. Read as strictly
+// as an exam's, and published only once the round has passed. fixtures/ holds a sample for the dev server only.
+const STUMP_ID = /^stump-[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+const address = like(/^0x[0-9a-fA-F]{40}$/);
+const opt = (shape: Shape) => maybe(orNull(shape)); // what the engine reads as an Option: null, or left out
+const STUMP_SUBMISSIONS = object({
+  format: whole,
+  id: like(STUMP_ID),
+  examId: hash,
+  openAt: moment,
+  openRound: whole,
+  drandChain: like(/^[0-9a-f]{64}$/),
+  chain: object({ chainId: whole, contract: address, fromBlock: whole, toBlock: whole }),
+  rules: word,
+  contentModel: opt(model),
+  submissions: list(
+    object({
+      txHash: tx,
+      blockNumber: whole,
+      logIndex: whole,
+      submitter: address,
+      ciphertextHash: tx,
+      verdict: like(/^(passed|withheld)$/),
+      reason: opt(like(/^(format|content|duplicate|full)$/)),
+      detail: opt(line), // the rule it failed, in a few words
+      questionId: opt(question),
+      contentCheck: opt(like(/^(safe|flagged)$/)),
+      plaintext: opt(text), // only when it passed: a withheld text is not published again
+      ciphertext: like(/^0x(?:[0-9a-fA-F]{2}){1,4096}$/),
+    }),
+  ),
+});
+const STUMP_RESULTS = object({
+  format: whole,
+  id: like(STUMP_ID),
+  budgetNanoUsd: whole,
+  questions: list(
+    object({
+      id: question,
+      txHash: tx,
+      submitter: address,
+      question: text,
+      answer: text, // the author's: the key
+      answers: list(object({ model, extracted: text, correct: flag, costNanoUsd: whole, error: opt(text) })),
+      correct: whole, // how many models gave the author's answer
+      stumped: flag, // none did, though every one replied
+    }),
+  ),
+  models: list(object({ model, correct: whole, total: whole, costNanoUsd: whole, costPerCorrectNanoUsd: opt(whole) })),
+  totals: object({ submissions: whole, withheld: whole, questions: whole, stumped: whole, answers: whole, correct: whole, costNanoUsd: whole }),
+  leafCount: whole,
+  resultsRoot: hash,
+});
+const stumpOpens = (id: string) => Date.parse(`${id.slice(6)}T14:00:00Z`);
+const fixtures = resolve(here, "fixtures");
+let serving = false; // the dev server: the only place the fixtures are read
+
+function stump(root: string, id: string) {
+  const dir = join(root, id);
+  const round = read(dir, "submissions.json", STUMP_SUBMISSIONS);
+  const passed = round.submissions.filter((s: any) => s.verdict === "passed").map((s: any) => `${s.questionId} ${s.txHash}`.toLowerCase());
+  // A round whose questions the panel has not answered yet is not shown. One in which no submission passed the screen
+  // is never put to the panel: submissions.json is all it has.
+  const ran = existsSync(join(dir, "results.json"));
+  if (!ran && passed.length) return undefined;
+  const results = ran ? read(dir, "results.json", STUMP_RESULTS) : { id, questions: [] };
+  // The page joins the two files: each question that passed the screen has its results, under the same id and
+  // transaction, and nothing else has any. The rest the engine checks (ignot verify).
+  const problem =
+    round.id !== id || results.id !== id
+      ? "is named after another round"
+      : round.examId !== "0x" + createHash("sha256").update(id).digest("hex")
+        ? "names another on-chain id than the hash of the round's id"
+        : passed.join() !== results.questions.map((q: any) => `${q.id} ${q.txHash}`.toLowerCase()).join()
+          ? "has results that are not the questions that passed its screen"
+          : results.questions.some((q: any) => q.correct !== q.answers.filter((a: any) => a.correct).length || (q.stumped && q.correct > 0))
+            ? "counts a question's right answers wrong, or calls one stumped that a model got right"
+            : "";
+  if (problem) throw new Error(`${dir} ${problem}`);
+  const answers = ran && existsSync(join(dir, "answers")) ? readdirSync(join(dir, "answers")).filter((name) => /^[A-Za-z0-9._-]+\.json$/.test(name)).sort() : [];
+  for (const name of answers) read(join(dir, "answers"), name, ANSWERS);
+  const counts = { submissions: round.submissions.length, stumped: results.questions.filter((q: any) => q.stumped).length, withheld: round.submissions.length - passed.length };
+  return { id, dir, opens: stumpOpens(id), ...counts, files: ["submissions.json", ...(ran ? ["results.json"] : []), ...answers.map((name) => `answers/${name}`)] };
+}
+function stumps() {
+  const ids = (root: string) => (existsSync(root) ? readdirSync(root).filter((id) => STUMP_ID.test(id) && existsSync(join(root, id, "submissions.json"))) : []);
+  const real = ids(examsDir).filter((id) => stumpOpens(id) <= Date.now());
+  const dev = serving ? ids(fixtures).filter((id) => !real.includes(id)) : [];
+  return [...real.map((id) => stump(examsDir, id)), ...dev.map((id) => stump(fixtures, id))]
+    .filter((round) => round !== undefined)
+    .sort((a, b) => a.opens - b.opens);
+}
+// The screen's rules that need no model, from the round runner's own source, so that the page can refuse to seal a
+// question the screen would withhold (its burn would stand) and can never drift from the runner.
+function stumpScreen(): string {
+  const source = readFileSync(resolve(here, "../crates/ignot-core/src/stump.rs"), "utf8");
+  const words = (name: string) => {
+    const [, size, body] = source.match(new RegExp(`const ${name}: \\[&str; (\\d+)\\] = \\[([\\s\\S]*?)\\];`)) ?? [];
+    const found = [...(body ?? "").matchAll(/"([^"\\]*)"/g)].map((m) => m[1]!);
+    if (!size || found.length !== Number(size)) throw new Error(`${name} was not found in crates/ignot-core/src/stump.rs`);
+    return found;
+  };
+  // each ('\u{2019}', "'"): a character phones type, and the ASCII the screen reads it as
+  const [, size, body] = source.match(/const SMART_PUNCTUATION: \[\(char, &str\); (\d+)\] = \[([\s\S]*?)\];/) ?? [];
+  const smart = [...(body ?? "").matchAll(/\('\\u\{([0-9a-f]{1,6})\}', "((?:[^"\\]|\\.)*)"\)/g)].map((m) => [String.fromCodePoint(parseInt(m[1]!, 16)), m[2]!.replace(/\\(.)/g, "$1")]);
+  if (!size || smart.length !== Number(size)) throw new Error("SMART_PUNCTUATION was not found in crates/ignot-core/src/stump.rs");
+  return JSON.stringify({ marks: words("MARKS"), steering: words("STEERING"), markup: words("CHAT_MARKUP"), smart: Object.fromEntries(smart) });
+}
+// The rounds as the page and scripts read them (/api/stumps.json), like the exams' index: only what the folders hold.
+const stumpIndex = () => JSON.stringify({ rounds: stumps().map(({ dir, ...round }) => ({ ...round, files: round.files.map((name) => `/exams/${round.id}/${name}`) })) }, null, 2) + "\n";
+
+// ---- what the Stump page sends to the chain: each call's selector, the first four bytes of the Keccak-256 of its
+// signature, worked out here from the signatures, never typed in. Those StumpBox's own source declares are checked
+// against it; once the page's StumpBox address is set (src/stump.ts), a call the contract does not declare stops the build.
+const STUMP_CALLS = {
+  balanceOf: "balanceOf(address)",
+  allowance: "allowance(address,address)",
+  approve: "approve(address,uint256)",
+  submit: "submit(bytes32,bytes)",
+  deadline: "deadline(bytes32)",
+  count: "submissions(bytes32)", // the questions a round has taken so far
+  Full: "Full()",
+  Closed: "Closed()",
+  BadLength: "BadLength()",
+  BurnFailed: "BurnFailed()",
+};
+const TOKEN_CALLS = ["balanceOf", "allowance", "approve"]; // the token's, ERC-20's own
+
+/** Keccak-256 as Ethereum uses it (Node has SHA3-256, whose padding differs). The tables are derived as FIPS 202 defines them. */
+function keccak256(text: string): string {
+  const M = (1n << 64n) - 1n;
+  const rotl = (v: bigint, n: number) => ((v << BigInt(n)) | (v >> BigInt(64 - n))) & M;
+  const offsets: number[] = Array(25).fill(0);
+  for (let t = 0, x = 1, y = 0; t < 24; t++) {
+    offsets[x + 5 * y] = (((t + 1) * (t + 2)) / 2) % 64;
+    [x, y] = [y, (2 * x + 3 * y) % 5];
+  }
+  const constants: bigint[] = [];
+  for (let i = 0, r = 1; i < 24; i++) {
+    let c = 0n;
+    for (let j = 0; j < 7; j++) {
+      if (r & 1) c |= 1n << BigInt((1 << j) - 1);
+      r = r & 0x80 ? (r << 1) ^ 0x171 : r << 1; // x^8 + x^6 + x^5 + x^4 + 1
+    }
+    constants.push(c);
+  }
+  const rate = 136;
+  const bytes = new TextEncoder().encode(text);
+  const padded = new Uint8Array((Math.floor(bytes.length / rate) + 1) * rate);
+  padded.set(bytes);
+  padded[bytes.length]! ^= 0x01;
+  padded[padded.length - 1]! ^= 0x80;
+  const a: bigint[] = Array(25).fill(0n);
+  for (let at = 0; at < padded.length; at += rate) {
+    for (let i = 0; i < rate / 8; i++) for (let b = 7; b >= 0; b--) a[i] = a[i]! ^ (BigInt(padded[at + i * 8 + b]!) << BigInt(8 * b));
+    for (const constant of constants) {
+      const c = [0, 1, 2, 3, 4].map((x) => a[x]! ^ a[x + 5]! ^ a[x + 10]! ^ a[x + 15]! ^ a[x + 20]!);
+      for (let i = 0; i < 25; i++) a[i] = a[i]! ^ c[(i + 4) % 5]! ^ rotl(c[(i + 1) % 5]!, 1);
+      const b: bigint[] = Array(25);
+      for (let x = 0; x < 5; x++) for (let y = 0; y < 5; y++) b[y + 5 * ((2 * x + 3 * y) % 5)] = rotl(a[x + 5 * y]!, offsets[x + 5 * y]!);
+      for (let i = 0; i < 25; i++) a[i] = b[i]! ^ (~b[(i % 5 === 4 ? i - 4 : i + 1)]! & b[i % 5 >= 3 ? i - 3 : i + 2]!);
+      a[0] = a[0]! ^ constant;
+    }
+  }
+  return "0x" + a.slice(0, 4).map((lane) => Array.from({ length: 8 }, (_, k) => ((lane >> BigInt(8 * k)) & 0xffn).toString(16).padStart(2, "0")).join("")).join("");
+}
+
+/** Every signature a Solidity source declares: functions, errors, and the getters of its public variables. */
+function declared(source: string): Set<string> {
+  const types = (params: string) => params.split(",").map((p) => p.trim().split(/\s+/)[0]).filter(Boolean).join(",");
+  return new Set([
+    ...[...source.matchAll(/\b(?:function|error)\s+(\w+)\s*\(([^)]*)\)/g)].map((m) => `${m[1]}(${types(m[2]!)})`),
+    ...[...source.matchAll(/\bmapping\s*\(\s*(\w+)[^;]*?\)\s+public\s+(\w+)\s*;/g)].map((m) => `${m[2]}(${m[1]})`),
+    ...[...source.matchAll(/^\s*\w+\s+public\s+(?:immutable\s+|constant\s+)?(\w+)\s*[;=]/gm)].map((m) => `${m[1]}()`),
+  ]);
+}
+
+function stumpSelectors(): string {
+  // the hash is checked against two digests everyone knows (the engine's own test pins the second)
+  if (keccak256("") !== "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470" || keccak256("Transfer(address,address,uint256)") !== "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef")
+    throw new Error("keccak256 in vite.config.ts is wrong");
+  const box = readFileSync(resolve(here, "src/stump.ts"), "utf8").match(/^const STUMPBOX: string \| null = (null|"0x[0-9a-fA-F]{40}");/m)?.[1];
+  if (box === undefined) throw new Error('src/stump.ts must set STUMPBOX to null or to the contract\'s address (0x and 40 hex digits)');
+  // The round runner reads questions only from the StumpBox the engine trusts (STUMP_BOX in chain.rs). A page that sent
+  // them anywhere else would have its readers burn tokens for questions no round ever reads.
+  const trusted = readFileSync(resolve(here, "../crates/ignot-core/src/chain.rs"), "utf8").match(/pub const STUMP_BOX: Option<Record> =\s*([^;]*);/)?.[1];
+  if (trusted === undefined) throw new Error("STUMP_BOX was not found in crates/ignot-core/src/chain.rs");
+  const engineBox = /chain_id:\s*4663\b/.test(trusted) ? (trusted.match(/0x[0-9a-fA-F]{40}/)?.[0].toLowerCase() ?? null) : null;
+  const pageBox = box === "null" ? null : box.slice(1, -1).toLowerCase();
+  if (engineBox !== pageBox) {
+    const say = `the Stump page sends questions to ${pageBox ?? "no StumpBox"}, and the engine reads them from ${engineBox ?? "none on chain 4663"} (STUMP_BOX in crates/ignot-core/src/chain.rs)`;
+    if (pageBox) throw new Error(say);
+    console.warn(`warning: ${say}`);
+  }
+  const source = declared(readFileSync(resolve(here, "../contracts/src/StumpBox.sol"), "utf8"));
+  const missing = Object.entries(STUMP_CALLS).filter(([name, signature]) => !TOKEN_CALLS.includes(name) && !source.has(signature)).map(([, signature]) => signature);
+  if (missing.length) {
+    const say = `the Stump page calls ${missing.join(", ")}, which contracts/src/StumpBox.sol does not declare`;
+    if (box !== "null") throw new Error(say);
+    console.warn(`warning: ${say} (allowed while the page's StumpBox address is null)`);
+  }
+  return JSON.stringify(Object.fromEntries(Object.entries(STUMP_CALLS).map(([name, signature]) => [name, keccak256(signature).slice(0, 10)])));
+}
 
 // The folders are published as they are under /exams/, with one index at /api/exams.json, so a script can read
 // what the pages read. Nothing here is computed: the index only lists what the folders hold.
@@ -201,8 +407,9 @@ const published: Plugin = {
     server.middlewares.use((req, res, next) => {
       const path = decodeURIComponent((req.url ?? "").split("?")[0]!);
       if (path === "/api/exams.json") return res.setHeader("content-type", "application/json").end(index());
+      if (path === "/api/stumps.json") return res.setHeader("content-type", "application/json").end(stumpIndex());
       // Only a file that the index lists is served: a path is matched against the list, never joined to a folder.
-      const hit = path.startsWith("/exams/") ? folders().find(({ id, files }) => files.some((name) => path === `/exams/${id}/${name}`)) : undefined;
+      const hit = path.startsWith("/exams/") ? [...folders(), ...stumps()].find(({ id, files }) => files.some((name) => path === `/exams/${id}/${name}`)) : undefined;
       if (!hit) return next();
       const name = path.slice(`/exams/${hit.id}/`.length);
       res.setHeader("content-type", name.endsWith(".json") ? "application/json" : "text/plain; charset=utf-8").end(readFileSync(join(hit.dir, name)));
@@ -210,7 +417,8 @@ const published: Plugin = {
   },
   generateBundle() {
     this.emitFile({ type: "asset", fileName: "api/exams.json", source: index() });
-    for (const { id, dir, files } of folders()) for (const name of files) this.emitFile({ type: "asset", fileName: `exams/${id}/${name}`, source: readFileSync(join(dir, name)) });
+    this.emitFile({ type: "asset", fileName: "api/stumps.json", source: stumpIndex() });
+    for (const { id, dir, files } of [...folders(), ...stumps()]) for (const name of files) this.emitFile({ type: "asset", fileName: `exams/${id}/${name}`, source: readFileSync(join(dir, name)) });
   },
 };
 
@@ -219,6 +427,7 @@ const published: Plugin = {
 // files), and may talk only to this site, drand's relays and the record chain's node, both read from the engine's
 // source so they cannot drift apart. The exam folders and their index are public data that scripts elsewhere may read.
 let out = ""; // where the build writes, --outDir included
+const publicNodes = () => readFileSync(resolve(here, "../crates/ignot-core/src/chain.rs"), "utf8").match(/fn public_node[\s\S]*?\n}/)?.[0].match(/https:\/\/[^"]+/g) ?? [];
 const headers: Plugin = {
   name: "headers",
   apply: "build",
@@ -231,7 +440,7 @@ const headers: Plugin = {
       .flatMap((name) => [...readFileSync(join(out, name), "utf8").matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]!))
       .map((code) => `'sha256-${createHash("sha256").update(code).digest("base64")}'`);
     const relays = readFileSync(resolve(here, "../crates/ignot-core/src/drand.rs"), "utf8").match(/RELAYS[^=]*=\s*\[([^\]]*)\]/)?.[1]?.match(/https:\/\/[^"]+/g) ?? [];
-    const nodes = readFileSync(resolve(here, "../crates/ignot-core/src/chain.rs"), "utf8").match(/fn public_node[\s\S]*?\n}/)?.[0].match(/https:\/\/[^"]+/g) ?? [];
+    const nodes = publicNodes();
     if (relays.length < 2 || nodes.length < 1) throw new Error("the relays or the chain node were not found in the engine's source");
     const csp = [
       "default-src 'self'",
@@ -263,8 +472,19 @@ const headers: Plugin = {
   },
 };
 
-export default defineConfig({
-  plugins: [parts, published, headers],
-  define: { __EXAMS__: index(), __SHEET__: sheet() }, // the same index, for the pages themselves, and the answer sheet
-  build: { rollupOptions: { input: ["index.html", "exam.html", "docs.html", "price.html", "404.html"].map((page) => resolve(here, page)) } },
+export default defineConfig(({ command, isPreview }) => {
+  serving = command === "serve" && !isPreview;
+  return {
+    plugins: [parts, published, headers],
+    define: {
+      __EXAMS__: index(), // the same index, for the pages themselves, and the answer sheet
+      __SHEET__: sheet(),
+      __STUMPS__: stumpIndex(), // the Stump page: its rounds, its calls, the token it burns and the chain's node
+      __ABI__: stumpSelectors(),
+      __SCREEN__: stumpScreen(),
+      __TOKEN__: JSON.stringify(tokenAddress()),
+      __NODE__: JSON.stringify(publicNodes()[0] ?? ""),
+    },
+    build: { rollupOptions: { input: ["index.html", "exam.html", "docs.html", "price.html", "stump.html", "404.html"].map((page) => resolve(here, page)) } },
+  };
 });

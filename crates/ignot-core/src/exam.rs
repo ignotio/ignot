@@ -39,10 +39,12 @@ pub struct MixItem {
 pub struct Question {
     /// `q01`, `q02`, and so on.
     pub id: String,
-    /// The kind of question.
-    pub kind: Kind,
-    /// Its level.
-    pub level: Level,
+    /// The kind of question. Absent from a question no generator made, such as one submitted to a Stump round.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<Kind>,
+    /// Its level, absent with the kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<Level>,
     /// What the model is asked.
     pub prompt: String,
     /// The right answer.
@@ -184,8 +186,8 @@ pub fn make_exam(recipe: &Recipe) -> Result<Exam> {
             let made = item.kind.generate(&mut rng, item.level)?;
             questions.push(Question {
                 id: format!("q{number:02}"),
-                kind: item.kind,
-                level: item.level,
+                kind: Some(item.kind),
+                level: Some(item.level),
                 prompt: made.prompt,
                 answer: made.answer,
                 grade: made.grade,
@@ -266,8 +268,8 @@ pub(crate) mod tests {
         assert_eq!(exam.questions.len(), 30);
         assert_eq!(exam.questions[0].id, "q01");
         assert_eq!(exam.questions[29].id, "q30");
-        assert_eq!((exam.questions[0].kind, exam.questions[0].level.get()), (Kind::Trace, 3));
-        assert_eq!((exam.questions[29].kind, exam.questions[29].level.get()), (Kind::Chain, 5));
+        assert_eq!((exam.questions[0].kind, exam.questions[0].level.map(Level::get)), (Some(Kind::Trace), Some(3)));
+        assert_eq!((exam.questions[29].kind, exam.questions[29].level.map(Level::get)), (Some(Kind::Chain), Some(5)));
         assert_eq!(exam.generator, Provenance { name: "ignot".into(), version: "1".into(), commit: "0123abc".into() });
     }
 
@@ -295,6 +297,16 @@ pub(crate) mod tests {
         let exam = make_exam(&recipe()).unwrap();
         let bytes = exam.bytes().unwrap();
         assert!(bytes.starts_with("{\"createdAt\":\"2026-11-20T10:00:00.000Z\",\"format\":1,\"generator\":{\"commit\":\"0123abc\",\"name\":\"ignot\",\"version\":\"1\"},\"id\":\"test-01\",\"mix\":[{\"count\":1,\"kind\":\"trace\",\"level\":3},"));
+        assert_eq!(Exam::parse(&bytes).unwrap(), exam);
+    }
+
+    #[test]
+    fn a_question_no_generator_made_has_no_kind_or_level() {
+        let mut exam = make_exam(&recipe()).unwrap();
+        assert!(exam.bytes().unwrap().contains("\"id\":\"q01\",\"kind\":\"trace\",\"level\":3,\"prompt\""));
+        (exam.questions[0].kind, exam.questions[0].level) = (None, None);
+        let bytes = exam.bytes().unwrap();
+        assert!(bytes.contains("\"id\":\"q01\",\"prompt\""), "{bytes}");
         assert_eq!(Exam::parse(&bytes).unwrap(), exam);
     }
 

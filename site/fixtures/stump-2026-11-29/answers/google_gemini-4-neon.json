@@ -1,0 +1,63 @@
+{
+  "format": 1,
+  "examId": "stump-2026-11-29",
+  "model": "google/gemini-4-neon",
+  "records": [
+    {
+      "model": "google/gemini-4-neon",
+      "track": "same-budget",
+      "questionId": "q01",
+      "raw": "Working it through.\nANSWER: Canberra",
+      "extracted": "Canberra",
+      "correct": true,
+      "costNanoUsd": 1157000,
+      "promptTokens": 140,
+      "completionTokens": 1100,
+      "maxTokens": 4000,
+      "latencyMs": 3750,
+      "finishReason": "stop"
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "track": "same-budget",
+      "questionId": "q02",
+      "raw": "Working it through.\nANSWER: 11",
+      "extracted": "11",
+      "correct": false,
+      "costNanoUsd": 1157000,
+      "promptTokens": 140,
+      "completionTokens": 1100,
+      "maxTokens": 4000,
+      "latencyMs": 3750,
+      "finishReason": "stop"
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "track": "same-budget",
+      "questionId": "q03",
+      "raw": "Working it through.\nANSWER: p",
+      "extracted": "p",
+      "correct": false,
+      "costNanoUsd": 1157000,
+      "promptTokens": 140,
+      "completionTokens": 1100,
+      "maxTokens": 4000,
+      "latencyMs": 3750,
+      "finishReason": "stop"
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "track": "same-budget",
+      "questionId": "q04",
+      "raw": "Working it through.\nANSWER: Uranus.",
+      "extracted": "Uranus.",
+      "correct": true,
+      "costNanoUsd": 1157000,
+      "promptTokens": 140,
+      "completionTokens": 1100,
+      "maxTokens": 4000,
+      "latencyMs": 3750,
+      "finishReason": "stop"
+    }
+  ]
+}

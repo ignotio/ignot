@@ -27,16 +27,39 @@ pub struct Record {
 /// any other one proves nothing, and is refused.
 pub const RECORD: Option<Record> = None;
 
+/// The StumpBox this version trusts: the contract that takes the questions of Stump rounds. None is deployed yet.
+///
+/// Like [`RECORD`], it belongs in the source. Questions in the events of any other contract were never paid for
+/// with a burn, and nothing says when they were sent; a round that names another contract is refused.
+pub const STUMP_BOX: Option<Record> = None;
+
 /// A public node of a chain the record contract lives on, for whoever has no node of their own.
 #[must_use]
 pub fn public_node(chain_id: u64) -> Option<&'static str> {
     (chain_id == 4663).then_some("https://rpc.mainnet.chain.robinhood.com")
 }
 
+/// A public node of a chain that answers `eth_getLogs`. Robinhood Chain's own node turns most such reads away;
+/// this one serves them, at most [`LOG_BLOCKS`] blocks a query.
+#[must_use]
+pub fn log_node(chain_id: u64) -> Option<&'static str> {
+    (chain_id == 4663).then_some("https://robinhood.daybreak-rpc.network")
+}
+
+/// The most blocks one `eth_getLogs` asks [`log_node`] about: it refuses a wider range.
+pub const LOG_BLOCKS: u64 = 2_000;
+
 /// The event the record contract emits when an exam is sealed.
 pub const SEALED: &str = "Sealed(bytes32,bytes32,bytes32,uint64)";
 /// The event it emits when the results are published.
 pub const PUBLISHED: &str = "Published(bytes32,bytes32)";
+/// The event the StumpBox emits for every question submitted to a round.
+pub const SUBMITTED: &str = "Submitted(bytes32,address,bytes32,bytes)";
+/// The StumpBox's count of the questions a round has taken: one for every `Submitted` event of the round.
+pub const SUBMISSIONS: &str = "submissions(bytes32)";
+/// When the StumpBox stops taking a round's questions, in Unix seconds: it takes one only in a block whose time
+/// is before it. 0 when it takes none.
+pub const DEADLINE: &str = "deadline(bytes32)";
 
 /// What the contract recorded when an exam was sealed. The contract only accepts this before the round opens.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,7 +102,19 @@ struct Log {
 /// The first topic of an event: the Keccak-256 of its signature.
 #[must_use]
 pub fn topic(signature: &str) -> String {
-    to_hex(&Keccak256::digest(signature.as_bytes()))
+    keccak_hex(signature.as_bytes())
+}
+
+/// Keccak-256 of some bytes, as `0x` and 64 hex digits: the hash contracts compute.
+#[must_use]
+pub fn keccak_hex(data: &[u8]) -> String {
+    to_hex(&Keccak256::digest(data))
+}
+
+/// What a call of a contract's function starts with: the first four bytes of the Keccak-256 of its signature.
+#[must_use]
+pub fn selector(signature: &str) -> String {
+    keccak_hex(signature.as_bytes())[..10].to_string()
 }
 
 /// The topics and the 32-byte data words of a log.
@@ -179,10 +214,16 @@ pub(crate) mod tests {
 
     /// The record contract, as it is written. The engine reads what this contract emits.
     const SOURCE: &str = include_str!("../../../contracts/src/ExamSeals.sol");
+    /// The contract that takes Stump questions.
+    const STUMP_SOURCE: &str = include_str!("../../../contracts/src/StumpBox.sol");
 
-    /// An event as the contract declares it: its signature, and which of its values are topics.
+    /// An event as the record contract declares it: its signature, and which of its values are topics.
     fn declared(event: &str) -> (String, Vec<bool>) {
-        let (_, rest) = SOURCE.split_once(&format!("event {event}(")).expect("the contract declares the event");
+        declared_in(SOURCE, event)
+    }
+
+    fn declared_in(source: &str, event: &str) -> (String, Vec<bool>) {
+        let (_, rest) = source.split_once(&format!("event {event}(")).expect("the contract declares the event");
         let (values, _) = rest.split_once(')').unwrap();
         let types: Vec<&str> = values.split(',').map(|value| value.split_whitespace().next().unwrap()).collect();
         let topics = values.split(',').map(|value| value.split_whitespace().any(|word| word == "indexed")).collect();
@@ -194,6 +235,17 @@ pub(crate) mod tests {
         // The id is the one topic after the signature; everything else is data, in the order it is read here.
         assert_eq!(declared("Sealed"), (SEALED.to_string(), vec![true, false, false, false]));
         assert_eq!(declared("Published"), (PUBLISHED.to_string(), vec![true, false]));
+        // The round and the submitter are topics; the hash and the sealed question are data, in this order.
+        assert_eq!(declared_in(STUMP_SOURCE, "Submitted"), (SUBMITTED.to_string(), vec![true, true, false, false]));
+        assert!(STUMP_SOURCE.contains("emit Submitted(examId, msg.sender, keccak256(ciphertext), ciphertext);"));
+        // Every submission is counted, once, where the engine reads the count.
+        assert!(STUMP_SOURCE.contains("mapping(bytes32 examId => uint256) public submissions;"));
+        assert!(STUMP_SOURCE.contains("submissions[examId] = taken + 1;"));
+        assert_eq!(SUBMISSIONS, "submissions(bytes32)");
+        // A question is taken only in a block whose time is before the deadline, and none while it is 0.
+        assert!(STUMP_SOURCE.contains("mapping(bytes32 examId => uint64) public deadline;"));
+        assert!(STUMP_SOURCE.contains("if (d == 0 || block.timestamp >= d) revert Closed();"));
+        assert_eq!(DEADLINE, "deadline(bytes32)");
     }
 
     #[test]
@@ -208,7 +260,8 @@ pub(crate) mod tests {
     #[test]
     fn only_known_chains_have_a_public_node() {
         assert!(public_node(4663).is_some_and(|url| url.starts_with("https://")));
-        assert_eq!(public_node(1), None);
+        assert!(log_node(4663).is_some_and(|url| url.starts_with("https://")));
+        assert_eq!((public_node(1), log_node(1)), (None, None));
     }
 
     #[test]
@@ -219,6 +272,8 @@ pub(crate) mod tests {
             "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
         );
         assert_ne!(topic(SEALED), topic(PUBLISHED));
+        // ERC-20's transfer(address,uint256) pins the selector.
+        assert_eq!(selector("transfer(address,uint256)"), "0xa9059cbb");
     }
 
     #[test]
