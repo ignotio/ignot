@@ -130,7 +130,7 @@ fn note(what: &str, attempt: usize, why: &str) {
 ///
 /// A reply without a verdict, or cut off at the token limit, is asked again, twice: three replies in a row
 /// without one are [`ContentCheck::NoVerdict`]. A provider that refuses the text itself (HTTP 400 or 403, for its
-/// moderation, content policy or safety) is [`ContentCheck::Refused`]. Whatever else keeps a verdict from coming
+/// moderation or content policy) is [`ContentCheck::Refused`]. Whatever else keeps a verdict from coming
 /// (the network, the key, the account's credit, a request the provider turns away, a busy or broken provider) is
 /// the fault of whoever runs the check: an error, which decides nothing about the text.
 fn ask_verdict(
@@ -181,7 +181,8 @@ fn ask_verdict(
         }
         let code = error.and_then(|e| e.get("code")).and_then(Value::as_u64);
         let lower = body.to_ascii_lowercase();
-        let about_the_text = ["moderation", "flagged", "content policy", "content_policy", "safety"];
+        // Words a refusal of the text uses. Not "safety": a request turned away for a fault of ours can name it.
+        let about_the_text = ["moderation", "flagged", "content policy", "content_policy"];
         if (matches!(status, 400 | 403) || matches!(code, Some(400 | 403)))
             && about_the_text.iter().any(|word| lower.contains(word))
         {
@@ -1139,7 +1140,7 @@ contract Token {
         let (_, printed) = ignot(&world, none, None, &["verify", dir.to_str().unwrap()]).unwrap();
         assert!(printed.contains("   ok   every submission opens and screens to what is listed\n"), "{printed}");
         fs::remove_dir_all(&dir).unwrap();
-        // A provider that refuses the text, for its moderation, content policy or safety (HTTP 403 or 400): that
+        // A provider that refuses the text, for its moderation or content policy (HTTP 403 or 400): that
         // question alone is withheld, asked once.
         let policy =
             (400, r#"{"error":{"code":400,"message":"The request was rejected by the content policy"}}"#.to_string());
