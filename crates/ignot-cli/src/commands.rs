@@ -76,6 +76,9 @@ pub fn run(command: Command, world: &dyn World, api_key: Option<&str>, trust: Tr
         Command::Stump { command: StumpCommand::Collect(collect) } => {
             crate::stump::collect(world, out, api_key, &collect)?;
         }
+        Command::Stump { command: StumpCommand::Review(review) } => {
+            return crate::stump::review(world, out, api_key, &review);
+        }
     }
     Ok(true)
 }

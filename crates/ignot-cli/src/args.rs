@@ -132,6 +132,19 @@ pub enum StumpCommand {
     /// submissions.json. `ignot run` then puts the questions that passed to the panel, on the same-budget track,
     /// and `ignot verify` checks it all.
     Collect(Collect),
+    /// The final check before a round is published: ask a model whether each question that passed, its answer
+    /// and every model's whole reply may be published as they are. Prints CLEAN, or HOLD and the ids of the
+    /// questions to hold, never a text. Writes nothing. Exits 0 on CLEAN, 1 on HOLD, 2 when it cannot ask.
+    Review(Review),
+}
+
+#[derive(Debug, Clone, clap::Args)]
+pub struct Review {
+    /// The round's folder: submissions.json, answers/ and results.json.
+    pub dir: PathBuf,
+    /// The model that checks, through OpenRouter. Reads the API key from OPENROUTER_API_KEY.
+    #[arg(long, value_name = "MODEL")]
+    pub model: String,
 }
 
 #[derive(Debug, Clone, clap::Args)]
@@ -229,6 +242,13 @@ mod tests {
         assert_eq!((collect.rpc, collect.content_check, collect.dir), (None, None, None));
         assert!(Cli::try_parse_from(["ignot", "stump", "collect", "stump-2026-12-03", "--from-block", "1"]).is_err());
         assert!(Cli::try_parse_from(["ignot", "stump", "collect", "stump-2026-12-03", "--contract", "0xab"]).is_err());
+        let line = ["ignot", "stump", "review", "exams/stump-2026-12-03", "--model", "lab/judge"];
+        let Command::Stump { command: StumpCommand::Review(review) } = Cli::try_parse_from(line).unwrap().command
+        else {
+            panic!("not stump review")
+        };
+        assert_eq!((review.dir.to_str(), review.model.as_str()), (Some("exams/stump-2026-12-03"), "lab/judge"));
+        assert!(Cli::try_parse_from(["ignot", "stump", "review", "exams/stump-2026-12-03"]).is_err(), "no model");
     }
 
     #[test]

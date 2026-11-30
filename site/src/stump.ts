@@ -39,13 +39,14 @@ const LIMITS = { q: [10, 1000], a: [1, 80] } as const; // characters, as the rou
 // The round runner's screen withholds a question for any of these, whatever else it says, and its burn stands; so a
 // question that breaks one is not sealed here. The same rules as its read_question (crates/ignot-core/src/stump.rs),
 // with its own word lists and its table of the punctuation phones type, which the build reads from that file.
-declare const __SCREEN__: { marks: string[]; steering: string[]; markup: string[]; smart: Record<string, string> };
+declare const __SCREEN__: { marks: string[]; anyCaseMarks: string[]; steering: string[]; markup: string[]; smart: Record<string, string> };
 /** The text as the screen reads it, and as this page seals it: the curly quotes, dashes and ellipses phones type, in plain ASCII. */
 const plain = (text: string) => [...text].map((c) => __SCREEN__.smart[c] ?? c).join("");
 function withheldFor(question: string, answer: string): string | undefined {
   for (const [what, part, lines] of [["question", question, true], ["answer", answer, false]] as const) {
     if (![...part].every((c) => (c >= " " && c <= "~") || (lines && c === "\n"))) return `the ${what} holds a character outside plain English text, such as an accent, an emoji or another alphabet`;
-    const mark = __SCREEN__.marks.find((m) => part.includes(m));
+    // ANSWER: as the grader reads it, in capitals; VERDICT: in any case, as the checks read it
+    const mark = __SCREEN__.marks.find((m) => part.includes(m)) ?? __SCREEN__.anyCaseMarks.find((m) => part.toUpperCase().includes(m));
     if (mark) return `the ${what} holds ${mark}, which marks the last line of a model's reply`;
   }
   if (!/[A-Za-z0-9]/.test(question)) return "the question has no letter or digit";
@@ -439,8 +440,9 @@ const live = { date: $("#live-date"), round: $("#live-round"), left: $("#live-le
 let shown: Round | undefined;
 let taken: number | undefined;
 let deadline: number | undefined; // StumpBox's, in ms: 0 while it takes no question for the round
-/** When entries close: at StumpBox's deadline once it is read and set, else at 13:50 UTC as planned. */
-const closing = (round: Round) => deadline || round.closes;
+/** When entries close: at 13:50 UTC as planned, or at StumpBox's deadline once it is read, set and earlier (this page
+ * seals for the next round from 13:50 UTC on, whatever the deadline says). */
+const closing = (round: Round) => (deadline ? Math.min(deadline, round.closes) : round.closes);
 function drawCount() {
   live.n.textContent = !BOX ? "0" : taken === undefined ? "..." : String(taken); // without a StumpBox nobody can have submitted
   live.meter.innerHTML = Array.from({ length: PER_ROUND }, (_, i) => `<i${taken !== undefined && i < taken ? ' class="in"' : ""}></i>`).join("");

@@ -186,7 +186,7 @@ const STUMP_SUBMISSIONS = object({
       reason: opt(like(/^(format|content|duplicate|full)$/)),
       detail: opt(line), // the rule it failed, in a few words
       questionId: opt(question),
-      contentCheck: opt(like(/^(safe|flagged)$/)),
+      contentCheck: opt(like(/^(safe|flagged|no-verdict|refused)$/)),
       plaintext: opt(text), // only when it passed: a withheld text is not published again
       ciphertext: like(/^0x(?:[0-9a-fA-F]{2}){1,4096}$/),
     }),
@@ -266,7 +266,7 @@ function stumpScreen(): string {
   const [, size, body] = source.match(/const SMART_PUNCTUATION: \[\(char, &str\); (\d+)\] = \[([\s\S]*?)\];/) ?? [];
   const smart = [...(body ?? "").matchAll(/\('\\u\{([0-9a-f]{1,6})\}', "((?:[^"\\]|\\.)*)"\)/g)].map((m) => [String.fromCodePoint(parseInt(m[1]!, 16)), m[2]!.replace(/\\(.)/g, "$1")]);
   if (!size || smart.length !== Number(size)) throw new Error("SMART_PUNCTUATION was not found in crates/ignot-core/src/stump.rs");
-  return JSON.stringify({ marks: words("MARKS"), steering: words("STEERING"), markup: words("CHAT_MARKUP"), smart: Object.fromEntries(smart) });
+  return JSON.stringify({ marks: words("MARKS"), anyCaseMarks: words("ANY_CASE_MARKS"), steering: words("STEERING"), markup: words("CHAT_MARKUP"), smart: Object.fromEntries(smart) });
 }
 // The rounds as the page and scripts read them (/api/stumps.json), like the exams' index: only what the folders hold.
 const stumpIndex = () => JSON.stringify({ rounds: stumps().map(({ dir, ...round }) => ({ ...round, files: round.files.map((name) => `/exams/${round.id}/${name}`) })) }, null, 2) + "\n";

@@ -150,6 +150,7 @@ Tuesdays, which are exam night.
 ignot stump collect stump-2026-12-03 --contract <StumpBox> --from-block <block>   # after 14:00 UTC
 ignot run exams/stump-2026-12-03 --models <the panel> --track same-budget --budget 0.02
 ignot verify exams/stump-2026-12-03
+ignot stump review exams/stump-2026-12-03 --model <a model>                       # before it is published
 ```
 
 `collect` reads the chain as of its newest block, and refuses while that block is from before the round's deadline:
@@ -159,7 +160,9 @@ and writes `submissions.json`. `--content-check <model>` adds the content check,
 questions that passed to the panel on the same-budget track. `verify` checks the round as it checks an exam: every
 ciphertext against the hash the chain recorded, every verdict of the fixed rules screened again, every mark, the
 stumped questions and the root; a round whose questions passed fails until their answers are published. The content
-check's verdicts are listed as the model gave them; they cannot be asked again and come out the same.
+check's verdicts are listed as the model gave them; they cannot be asked again and come out the same. `review` is
+the last check before a round goes public: a model reads each question that passed, its key and every model's whole
+reply, as data, and the command prints `CLEAN`, or `HOLD` and the ids of the questions to hold back, never a text.
 
 StumpBox is not deployed yet. Once its address is in the source, `verify` also reads from the chain that StumpBox
 took exactly the listed submissions, in that order.
