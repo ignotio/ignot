@@ -27,11 +27,13 @@ pub struct Record {
 /// any other one proves nothing, and is refused.
 pub const RECORD: Option<Record> = None;
 
-/// The StumpBox this version trusts: the contract that takes the questions of Stump rounds. None is deployed yet.
+/// The StumpBox this version trusts: the contract that takes the questions of Stump rounds, deployed on
+/// Robinhood Chain in block 126411817.
 ///
 /// Like [`RECORD`], it belongs in the source. Questions in the events of any other contract were never paid for
 /// with a burn, and nothing says when they were sent; a round that names another contract is refused.
-pub const STUMP_BOX: Option<Record> = None;
+pub const STUMP_BOX: Option<Record> =
+    Some(Record { chain_id: 4663, contract: "0xeA9fa1afeE58D4A5dF4AA42c55A0c6523ab1e759" });
 
 /// A public node of a chain the record contract lives on, for whoever has no node of their own.
 #[must_use]

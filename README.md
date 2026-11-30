@@ -164,8 +164,8 @@ check's verdicts are listed as the model gave them; they cannot be asked again a
 the last check before a round goes public: a model reads each question that passed, its key and every model's whole
 reply, as data, and the command prints `CLEAN`, or `HOLD` and the ids of the questions to hold back, never a text.
 
-StumpBox is not deployed yet. Once its address is in the source, `verify` also reads from the chain that StumpBox
-took exactly the listed submissions, in that order.
+StumpBox is at [`0xeA9fa1afeE58D4A5dF4AA42c55A0c6523ab1e759`](https://robinhoodchain.blockscout.com/address/0xeA9fa1afeE58D4A5dF4AA42c55A0c6523ab1e759) on Robinhood Chain.
+`verify` also reads from the chain that StumpBox took exactly the listed submissions, in that order.
 
 ## How the seal works
 
@@ -231,8 +231,8 @@ seconds so one frame can be looked at. Neither exists in a build.
 ## Token
 
 $IGNOT runs on Robinhood Chain (chain id 4663) at `0x6CB26c30326A4598489B34e4D2550d6455f16630`
-([explorer](https://robinhoodchain.blockscout.com/token/0x6CB26c30326A4598489B34e4D2550d6455f16630)). Its one use will be Stump: StumpBox, below,
-is written and tested, and is not deployed yet.
+([explorer](https://robinhoodchain.blockscout.com/token/0x6CB26c30326A4598489B34e4D2550d6455f16630)). Its one use is Stump: StumpBox, below, takes
+the burn for every question.
 
 ## Contracts
 
@@ -241,7 +241,8 @@ is written and tested, and is not deployed yet.
   the round has opened. It holds no funds and cannot be upgraded.
 - [`StumpBox.sol`](contracts/src/StumpBox.sol): anyone can add a question to an upcoming Stump round by burning a
   fixed amount of a token, at most 10 questions per round. The question arrives already sealed by its author. The
-  burn goes straight from the sender to the dead address; the contract never holds tokens. Not deployed yet.
+  burn goes straight from the sender to the dead address; the contract never holds tokens. At
+  [`0xeA9fa1afeE58D4A5dF4AA42c55A0c6523ab1e759`](https://robinhoodchain.blockscout.com/address/0xeA9fa1afeE58D4A5dF4AA42c55A0c6523ab1e759).
 
 ## Limits
 

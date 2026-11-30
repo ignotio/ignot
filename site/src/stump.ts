@@ -7,7 +7,7 @@ import { engine } from "./engine";
 
 // StumpBox's address on Robinhood Chain: null until it is deployed. This line is the one place it is set (the build
 // reads it, vite.config.ts). While it is null the page seals but takes no submission, and says they open soon.
-const STUMPBOX: string | null = null;
+const STUMPBOX: string | null = "0xeA9fa1afeE58D4A5dF4AA42c55A0c6523ab1e759";
 // On a developer's machine the page can be pointed at another StumpBox (?box=0x...), to try the flow against a test
 // chain or a mock wallet. Never in a build.
 const asked = import.meta.env.DEV ? new URLSearchParams(location.search).get("box") : null;
