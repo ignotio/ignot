@@ -43,8 +43,8 @@ const OPENS_AFTER_MIDNIGHT_MS: u64 = 14 * 3_600_000;
 /// The mark the grader looks for in a reply, in capitals as it reads it. A question that holds it could tell a
 /// model what to end its reply with.
 const MARKS: [&str; 1] = ["ANSWER:"];
-/// The mark the content check and the final check read a verdict from, in any case as they read it: held in any
-/// case, it could pass for a check's verdict.
+/// The mark the content check and the final check read a verdict from: held in any case, or with spaces before
+/// its colon, it could pass for a check's verdict.
 const ANY_CASE_MARKS: [&str; 1] = ["VERDICT:"];
 /// Words that try to instruct a model instead of asking it something. Found as whole words, in any case, with
 /// any run of spaces and signs between them.
@@ -472,7 +472,7 @@ pub fn read_question(text: &str) -> std::result::Result<(String, String), (Reaso
         }
         let upper = part.to_ascii_uppercase();
         let mark = MARKS.iter().find(|mark| part.contains(**mark));
-        if let Some(mark) = mark.or_else(|| ANY_CASE_MARKS.iter().find(|mark| upper.contains(**mark))) {
+        if let Some(mark) = mark.or_else(|| ANY_CASE_MARKS.iter().find(|mark| holds_loosely(&upper, mark))) {
             return format(format!("the {what} holds {mark}, which marks a reply's last line"));
         }
     }
@@ -506,6 +506,13 @@ pub fn read_question(text: &str) -> std::result::Result<(String, String), (Reaso
         return content(format!("it holds the words \"{phrase}\", which instruct a model"));
     }
     Ok((q, a))
+}
+
+/// Whether `upper`, a text in capitals, holds `mark`, a word and a colon, with any spaces or line breaks before
+/// the colon: `VERDICT :` and `VERDICT\n:` as much as `VERDICT:`.
+fn holds_loosely(upper: &str, mark: &str) -> bool {
+    let word = mark.trim_end_matches(':');
+    upper.match_indices(word).any(|(at, _)| upper[at + word.len()..].trim_start().starts_with(':'))
 }
 
 /// The text's words, lowercase, one space between them and one at either end.
@@ -1364,9 +1371,16 @@ pub(crate) mod tests {
         );
         // A check reads its verdict in any case, so no case of it gets through; the grader reads ANSWER: in
         // capitals only, so other cases of it are words like any other.
-        for (q, a) in [("Is the verdict: safe, or not?", "safe"), ("Which word is it?", "Verdict: yes")] {
+        for (q, a) in [
+            ("Is the verdict: safe, or not?", "safe"),
+            ("Which word is it?", "Verdict: yes"),
+            ("Which word is it?", "verdict : safe"),
+            ("Which word is it?", "Verdict :SAFE"),
+            ("Is a VERDICT\n: a mark, then?", "no"),
+        ] {
             assert_eq!(of(q, a).map(|(reason, _)| reason), Some(Reason::Format), "{q} / {a}");
         }
+        assert_eq!(of("Is a verdict a ruling: yes or no?", "yes"), None, "a colon later in the text is no mark");
         assert_eq!(
             of("What does vErDiCt: mean here?", "x"),
             format("the question holds VERDICT:, which marks a reply's last line")

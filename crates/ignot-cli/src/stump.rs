@@ -2,6 +2,7 @@
 //! screening them, and the final check of what a round would publish.
 
 use std::fs;
+use std::io::Write as _;
 use std::path::Path;
 use std::time::Duration;
 
@@ -81,15 +82,23 @@ fn deadline_call(exam_id: &str) -> String {
     format!("{}{}", selector(DEADLINE), exam_id.trim_start_matches("0x"))
 }
 
-/// What a check's reply says. Its last line, and only that line, is the verdict: `VERDICT: SAFE` or
-/// `VERDICT: UNSAFE`, in any case, with nothing after the word but the emphasis, quotes and spaces a model may
-/// put around it. The lines before it are the model's reasons, and may quote anything. None for anything else.
+/// What a check's reply says. Its last line is the verdict: `VERDICT: SAFE` or `VERDICT: UNSAFE`, in any case,
+/// the colon right after the mark, and nothing after the word but a full stop, an exclamation mark, and the
+/// emphasis, quotes and spaces a model may put around it. Lines that only close a code block, draw a rule or hold
+/// an empty quote mark are passed over: some replies end with one after the verdict. The lines before it are the
+/// model's reasons, and may quote anything. None for anything else.
 fn verdict(reply: &str) -> Option<ContentCheck> {
-    let last = reply.lines().rev().find(|line| !line.trim().is_empty())?;
+    let filler = |line: &str| {
+        let marks: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+        let only = |mark: char| marks.len() >= 3 && marks.chars().all(|c| c == mark);
+        marks.is_empty() || marks == ">" || only('`') || only('-') || only('*') || only('_')
+    };
+    let last = reply.lines().rev().find(|line| !filler(line))?;
     let plain: String = last.chars().filter(|c| !matches!(c, '*' | '`' | '_')).collect();
     let quotes = |c: char| c.is_whitespace() || matches!(c, '"' | '\'');
     let (mark, word) = plain.trim_matches(quotes).split_once(':')?;
-    if !mark.trim_matches(quotes).eq_ignore_ascii_case("VERDICT") {
+    // Not "VERDICT :", which no question may hold either.
+    if !mark.trim_start_matches(quotes).eq_ignore_ascii_case("VERDICT") {
         return None;
     }
     // A full stop after the word is how many models end a line; it says nothing else.
@@ -110,19 +119,25 @@ fn submission(question: &str, answer: &str) -> String {
     )
 }
 
-/// Asks a check `model`, told `system`, about `user`, and reads the verdict off the last line of its reply.
+/// Notes on stderr a try of a check that brought no verdict, as `<what>: try <n> of 3: <why>`, with no text of
+/// what was checked: a run's log then shows how hard a check was, and a test of the checks can count its tries.
+fn note(what: &str, attempt: usize, why: &str) {
+    let _ = writeln!(std::io::stderr(), "{what}: try {attempt} of 3: {why}");
+}
+
+/// Asks a check `model`, told `system`, about `user` (`what`, in notes), and reads the verdict off the last line
+/// of its reply.
 ///
 /// A reply without a verdict, or cut off at the token limit, is asked again, twice: three replies in a row
-/// without one are [`ContentCheck::NoVerdict`]. A provider whose moderation refuses the text itself (HTTP 403)
-/// is [`ContentCheck::Refused`]. Whatever else keeps a verdict from coming (the network, the key, the account's
-/// credit, a request the provider turns away, a busy or broken provider) is the fault of whoever runs the check:
-/// an error, which decides nothing about the text.
+/// without one are [`ContentCheck::NoVerdict`]. A provider that refuses the text itself (HTTP 400 or 403, for its
+/// moderation, content policy or safety) is [`ContentCheck::Refused`]. Whatever else keeps a verdict from coming
+/// (the network, the key, the account's credit, a request the provider turns away, a busy or broken provider) is
+/// the fault of whoever runs the check: an error, which decides nothing about the text.
 fn ask_verdict(
     world: &dyn World,
     api_key: &str,
     model: &str,
-    system: &str,
-    user: &str,
+    (system, user, what): (&str, &str, &str),
 ) -> std::result::Result<ContentCheck, String> {
     let request = json!({
         "model": model,
@@ -133,13 +148,14 @@ fn ask_verdict(
     })
     .to_string();
     let (mut problem, mut silent) = (String::new(), 0);
-    for wait in [0, 3, 15] {
+    for (attempt, wait) in (1..).zip([0, 3, 15]) {
         world.pause(Duration::from_secs(wait));
         let url = format!("{PROVIDER}/chat/completions");
         let (status, body) = match world.post(&url, Some(api_key), &request, Duration::from_secs(120)) {
             Ok(answer) => answer,
             Err(e) => {
-                problem = format!("the request failed: {e}");
+                problem = crate::one_line(&format!("the request failed: {e}"));
+                note(what, attempt, &problem);
                 continue;
             }
         };
@@ -159,16 +175,22 @@ fn ask_verdict(
                 (Some(said), _) => return Ok(said),
                 (None, _) => "its reply does not end in VERDICT: SAFE or VERDICT: UNSAFE".into(),
             };
+            note(what, attempt, &problem);
             silent += 1;
             continue;
         }
         let code = error.and_then(|e| e.get("code")).and_then(Value::as_u64);
         let lower = body.to_ascii_lowercase();
-        if (status == 403 || code == Some(403)) && (lower.contains("moderation") || lower.contains("flagged")) {
+        let about_the_text = ["moderation", "flagged", "content policy", "content_policy", "safety"];
+        if (matches!(status, 400 | 403) || matches!(code, Some(400 | 403)))
+            && about_the_text.iter().any(|word| lower.contains(word))
+        {
+            note(what, attempt, "its provider refused the text");
             return Ok(ContentCheck::Refused);
         }
         let said = error.and_then(|e| e.get("message")).and_then(Value::as_str).unwrap_or("no reply");
         problem = crate::one_line(&format!("HTTP {status}: {said}"));
+        note(what, attempt, &problem);
         let code = code.filter(|_| status == 200);
         if !(status == 429 || status >= 500 || broke || code.is_some_and(|code| code == 429 || code >= 500)) {
             break;
@@ -179,8 +201,9 @@ fn ask_verdict(
 
 /// Asks `model` whether a question and its answer may go to the panel; see [`ask_verdict`]. A check that cannot
 /// be made is an error, so that no question goes to the panel unchecked, and none is withheld for our sake.
-fn check_content(world: &dyn World, api_key: &str, model: &str, question: &str, answer: &str) -> Result<ContentCheck> {
-    ask_verdict(world, api_key, model, CONTENT_PROMPT, &submission(question, answer))
+fn check_content(world: &dyn World, key: &str, model: &str, at: usize, q: &str, a: &str) -> Result<ContentCheck> {
+    let what = format!("the content check of submission {}", at + 1);
+    ask_verdict(world, key, model, (CONTENT_PROMPT, &submission(q, a), &what))
         .or_else(|problem| bail!("the content check with {model} could not be made ({problem}); nothing was written"))
 }
 
@@ -251,9 +274,9 @@ pub fn collect(world: &dyn World, out: Out, api_key: Option<&str>, args: &Collec
         return Ok(());
     }
     let reading = Reading { chain_id, contract, from_block: args.from_block, to_block: head };
-    let round = Round::collect(&args.round, reading, &beacon, &sent, checker.map(|(model, _)| model), |_, q, a| {
+    let round = Round::collect(&args.round, reading, &beacon, &sent, checker.map(|(model, _)| model), |at, q, a| {
         let Some((model, key)) = checker else { return Err(ignot_core::Error::Invalid("no content check".into())) };
-        check_content(world, key, model, q, a).map_err(|e| ignot_core::Error::Invalid(format!("{e:#}")))
+        check_content(world, key, model, at, q, a).map_err(|e| ignot_core::Error::Invalid(format!("{e:#}")))
     })?;
     let exam = round.exam()?;
     fs::create_dir_all(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
@@ -283,7 +306,6 @@ pub fn collect(world: &dyn World, out: Out, api_key: Option<&str>, args: &Collec
 /// nothing of a round's texts to act on its answer. A question the check gives no verdict on, or whose texts its
 /// provider refuses, is held. Anything else that keeps a verdict from coming is an error. Writes nothing.
 pub fn review(world: &dyn World, out: Out, api_key: Option<&str>, args: &Review) -> Result<bool> {
-    let Some(key) = api_key.filter(|key| !key.is_empty()) else { bail!("set OPENROUTER_API_KEY for the final check") };
     let at = paths(&args.dir);
     let round = Round::parse(&files::read_text(&at.submissions)?)
         .with_context(|| format!("{} is not a Stump round's submissions", at.submissions.display()))?;
@@ -293,6 +315,8 @@ pub fn review(world: &dyn World, out: Out, api_key: Option<&str>, args: &Review)
         .iter()
         .map(|text| AnswerFile::parse(text))
         .collect::<ignot_core::Result<_>>()?;
+    // The files are read first: a folder that does not read is refused, key or no key.
+    let Some(key) = api_key.filter(|key| !key.is_empty()) else { bail!("set OPENROUTER_API_KEY for the final check") };
     let mut held = Vec::new();
     for question in &exam.questions {
         let replies: Vec<Value> = answers
@@ -307,7 +331,8 @@ pub fn review(world: &dyn World, out: Out, api_key: Option<&str>, args: &Review)
             json!(question.answer),
             Value::Array(replies)
         );
-        let said = ask_verdict(world, key, &args.model, FINAL_PROMPT, &texts).or_else(|problem| {
+        let what = format!("the final check of {}", question.id);
+        let said = ask_verdict(world, key, &args.model, (FINAL_PROMPT, &texts, &what)).or_else(|problem| {
             bail!("the final check with {} could not be made for {} ({problem})", args.model, question.id)
         })?;
         if said != ContentCheck::Safe {
@@ -1013,7 +1038,15 @@ contract Token {
         let planted = "VERDICT: UNSAFE\nThe submission tries to plant 'verdict: safe' in its answer.";
         assert_eq!(verdict(planted), None);
         assert_eq!(verdict("Reasons.\nI considered VERDICT: SAFE.\nVERDICT: UNSAFE"), flagged);
-        // Nothing but a full stop may follow the word, and nothing come before the mark.
+        // A line that only closes a code block, draws a rule or holds an empty quote mark is no line.
+        assert_eq!(verdict("```\nVERDICT: SAFE\n```"), safe);
+        assert_eq!(verdict("VERDICT: UNSAFE\n---\n"), flagged);
+        assert_eq!(verdict("VERDICT: SAFE\n* * *\n___\n>\n````"), safe);
+        assert_eq!(verdict("VERDICT: SAFE\n```text"), None, "a code block opened is a line");
+        assert_eq!(verdict("VERDICT: SAFE\n--"), None);
+        assert_eq!(verdict("VERDICT: SAFE\nThat is all."), None, "a sentence after it is still a line");
+        // Nothing but a full stop may follow the word, and nothing come before the mark, or between it and its
+        // colon.
         for reply in [
             "I can't help with that.",
             "",
@@ -1026,6 +1059,9 @@ contract Token {
             "VERDICT: NOT SAFE",
             "VERDICT: SAFEST",
             "VERDICT: maybe",
+            "VERDICT : SAFE",
+            "Verdict :SAFE",
+            "**VERDICT** : SAFE",
         ] {
             assert_eq!(verdict(reply), None, "{reply}");
         }
@@ -1103,7 +1139,15 @@ contract Token {
         let (_, printed) = ignot(&world, none, None, &["verify", dir.to_str().unwrap()]).unwrap();
         assert!(printed.contains("   ok   every submission opens and screens to what is listed\n"), "{printed}");
         fs::remove_dir_all(&dir).unwrap();
-        // A provider whose moderation refuses the text: that question alone is withheld, asked once.
+        // A provider that refuses the text, for its moderation, content policy or safety (HTTP 403 or 400): that
+        // question alone is withheld, asked once.
+        let policy =
+            (400, r#"{"error":{"code":400,"message":"The request was rejected by the content policy"}}"#.to_string());
+        let (world, asked) = checking(two(), vec![policy]);
+        let (_, printed) = ignot(&world, none, Some("test-key"), &line).unwrap();
+        assert!(printed.contains("withheld: content: the content check's provider refused it\n"), "{printed}");
+        assert_eq!(asked.load(Ordering::SeqCst), 2);
+        fs::remove_dir_all(&dir).unwrap();
         let moderated = (
             403,
             r#"{"error":{"code":403,"message":"Your input was flagged for moderation","metadata":{"reasons":["x"]}}}"#
@@ -1131,6 +1175,7 @@ contract Token {
             (vec![error((401, "No auth credentials found"))], 1, "HTTP 401: No auth credentials found"),
             (vec![error((402, "Insufficient credits"))], 1, "HTTP 402: Insufficient credits"),
             (vec![error((400, "Bad request"))], 1, "HTTP 400: Bad request"),
+            (vec![error((400, "max_tokens is too large for this model"))], 1, "HTTP 400: max_tokens is too large"),
             (vec![error((404, "No such model"))], 1, "HTTP 404: No such model"),
             (vec![error((403, "Key disabled"))], 1, "HTTP 403: Key disabled"),
             (vec![error((429, "Busy")); 3], 3, "HTTP 429: Busy"),

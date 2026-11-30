@@ -45,8 +45,8 @@ const plain = (text: string) => [...text].map((c) => __SCREEN__.smart[c] ?? c).j
 function withheldFor(question: string, answer: string): string | undefined {
   for (const [what, part, lines] of [["question", question, true], ["answer", answer, false]] as const) {
     if (![...part].every((c) => (c >= " " && c <= "~") || (lines && c === "\n"))) return `the ${what} holds a character outside plain English text, such as an accent, an emoji or another alphabet`;
-    // ANSWER: as the grader reads it, in capitals; VERDICT: in any case, as the checks read it
-    const mark = __SCREEN__.marks.find((m) => part.includes(m)) ?? __SCREEN__.anyCaseMarks.find((m) => part.toUpperCase().includes(m));
+    // ANSWER: as the grader reads it, in capitals; VERDICT: in any case, and with spaces before its colon too
+    const mark = __SCREEN__.marks.find((m) => part.includes(m)) ?? __SCREEN__.anyCaseMarks.find((m) => new RegExp(`${m.slice(0, -1)}\\s*:`, "i").test(part));
     if (mark) return `the ${what} holds ${mark}, which marks the last line of a model's reply`;
   }
   if (!/[A-Za-z0-9]/.test(question)) return "the question has no letter or digit";
