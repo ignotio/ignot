@@ -1,0 +1,89 @@
+{
+  "format": 1,
+  "examId": "pilot-02",
+  "budgetNanoUsd": 20000000,
+  "tracks": [
+    {
+      "track": "same-budget",
+      "models": [
+        {
+          "model": "deepseek/deepseek-v4.1-flash",
+          "correct": 27,
+          "total": 30,
+          "costNanoUsd": 103548084,
+          "costPerCorrectNanoUsd": 3835114
+        },
+        {
+          "model": "anthropic/claude-haiku-5.5",
+          "correct": 23,
+          "total": 30,
+          "costNanoUsd": 188958100,
+          "costPerCorrectNanoUsd": 8215570
+        },
+        {
+          "model": "openai/gpt-6.1-terra",
+          "correct": 16,
+          "total": 30,
+          "costNanoUsd": 365244000,
+          "costPerCorrectNanoUsd": 22827750
+        },
+        {
+          "model": "openai/gpt-6-luna",
+          "correct": 12,
+          "total": 30,
+          "costNanoUsd": 129459160,
+          "costPerCorrectNanoUsd": 10788263
+        },
+        {
+          "model": "anthropic/claude-fable-5.2",
+          "correct": 0,
+          "total": 30,
+          "costNanoUsd": 194656000,
+          "costPerCorrectNanoUsd": null
+        },
+        {
+          "model": "google/gemini-4-neon",
+          "correct": 0,
+          "total": 30,
+          "costNanoUsd": 429789000,
+          "costPerCorrectNanoUsd": null
+        }
+      ]
+    },
+    {
+      "track": "unlimited",
+      "models": [
+        {
+          "model": "openai/gpt-6.1-terra",
+          "correct": 28,
+          "total": 30,
+          "costNanoUsd": 527472600,
+          "costPerCorrectNanoUsd": 18838307
+        },
+        {
+          "model": "deepseek/deepseek-v4.1-flash",
+          "correct": 26,
+          "total": 30,
+          "costNanoUsd": 102340172,
+          "costPerCorrectNanoUsd": 3936160
+        },
+        {
+          "model": "anthropic/claude-haiku-5.5",
+          "correct": 19,
+          "total": 30,
+          "costNanoUsd": 192160100,
+          "costPerCorrectNanoUsd": 10113689
+        },
+        {
+          "model": "openai/gpt-6-luna",
+          "correct": 10,
+          "total": 30,
+          "costNanoUsd": 124134680,
+          "costPerCorrectNanoUsd": 12413468
+        }
+      ]
+    }
+  ],
+  "leafCount": 300,
+  "resultsRoot": "0xd8154bd74dfb173cb374c73d227a15d56dfdd87fbec38b37ac0ccc1cb072f28a"
+}
