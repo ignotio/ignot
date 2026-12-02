@@ -119,6 +119,54 @@ pub enum Command {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Run a daily Stump round: questions that holders sealed and paid for on chain, put to the panel.
+    Stump {
+        #[command(subcommand)]
+        command: StumpCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum StumpCommand {
+    /// Read a round's submissions from the chain once it has opened, open and screen them, and write
+    /// submissions.json. `ignot run` then puts the questions that passed to the panel, on the same-budget track,
+    /// and `ignot verify` checks it all.
+    Collect(Collect),
+    /// The final check before a round is published: ask a model whether each question that passed, its answer
+    /// and every model's whole reply may be published as they are. Prints CLEAN, or HOLD and the ids of the
+    /// questions to hold, never a text. Writes nothing. Exits 0 on CLEAN, 1 on HOLD, 2 when it cannot ask.
+    Review(Review),
+}
+
+#[derive(Debug, Clone, clap::Args)]
+pub struct Review {
+    /// The round's folder: submissions.json, answers/ and results.json.
+    pub dir: PathBuf,
+    /// The model that checks, through OpenRouter. Reads the API key from OPENROUTER_API_KEY.
+    #[arg(long, value_name = "MODEL")]
+    pub model: String,
+}
+
+#[derive(Debug, Clone, clap::Args)]
+pub struct Collect {
+    /// The round: stump-YYYY-MM-DD, the UTC date it opens, at 14:00. Tuesday, exam night, has none.
+    pub round: String,
+    /// The StumpBox's address.
+    #[arg(long)]
+    pub contract: String,
+    /// The block to read from: the block of the round's setDeadline transaction, or any block before it.
+    #[arg(long, value_name = "BLOCK")]
+    pub from_block: u64,
+    /// The node to read the chain from. Defaults to Robinhood Chain's node for logs.
+    #[arg(long, value_name = "URL")]
+    pub rpc: Option<String>,
+    /// Also check what each question says with this model, through OpenRouter, before it goes to the panel.
+    /// Reads the API key from OPENROUTER_API_KEY.
+    #[arg(long, value_name = "MODEL")]
+    pub content_check: Option<String>,
+    /// The folder to write into. Defaults to exams/ROUND.
+    #[arg(long)]
+    pub dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, clap::Args)]
@@ -178,6 +226,29 @@ mod tests {
         );
         assert!(Cli::try_parse_from(["ignot", "run", "x", "--models", "a", "--concurrency", "0"]).is_err());
         assert!(Cli::try_parse_from(["ignot", "run", "x", "--models", "a", "--effort", "extreme"]).is_err());
+    }
+
+    #[test]
+    fn a_stump_round_is_collected_from_a_block_of_a_contract() {
+        let line = ["ignot", "stump", "collect", "stump-2026-12-03", "--contract", "0xab", "--from-block", "12"];
+        let Command::Stump { command: StumpCommand::Collect(collect) } = Cli::try_parse_from(line).unwrap().command
+        else {
+            panic!("not stump collect")
+        };
+        assert_eq!(
+            (collect.round.as_str(), collect.contract.as_str(), collect.from_block),
+            ("stump-2026-12-03", "0xab", 12)
+        );
+        assert_eq!((collect.rpc, collect.content_check, collect.dir), (None, None, None));
+        assert!(Cli::try_parse_from(["ignot", "stump", "collect", "stump-2026-12-03", "--from-block", "1"]).is_err());
+        assert!(Cli::try_parse_from(["ignot", "stump", "collect", "stump-2026-12-03", "--contract", "0xab"]).is_err());
+        let line = ["ignot", "stump", "review", "exams/stump-2026-12-03", "--model", "lab/judge"];
+        let Command::Stump { command: StumpCommand::Review(review) } = Cli::try_parse_from(line).unwrap().command
+        else {
+            panic!("not stump review")
+        };
+        assert_eq!((review.dir.to_str(), review.model.as_str()), (Some("exams/stump-2026-12-03"), "lab/judge"));
+        assert!(Cli::try_parse_from(["ignot", "stump", "review", "exams/stump-2026-12-03"]).is_err(), "no model");
     }
 
     #[test]

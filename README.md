@@ -128,6 +128,45 @@ relays every time, and a signature that verifies settles it.
 
 `verify` exits with 0 when no check failed, 1 when one did, 2 when it could not run.
 
+## Stump
+
+Holders of $IGNOT put questions of their own to the panel. A Stump round runs every day at 14:00 UTC, except on
+Tuesdays, which are exam night.
+
+- **250,000 IGNOT a question, burned.** StumpBox sends them straight from the sender to the dead address and never
+  holds a token.
+- **At most 10 questions a round.** StumpBox refuses the eleventh before anything burns.
+- **Entries close at 13:50 UTC.** The author seals the question, and the answer they expect, in the browser to the
+  drand round at 14:00 UTC of the round's date. Nobody can read it before then.
+- **Screened before any model sees it.** English only, in plain ASCII: the curly quotes, dashes and ellipses a
+  phone types are sealed as plain ones. No links, @handles or instructions aimed at the models, and no repeat of
+  a question already in this round; then a content check by a model. A question that fails is withheld and
+  listed with its reason, and its burn stands.
+- **The author's answer is the key.** A model's answer is matched word for word, letter case, spaces, commas and
+  the punctuation that ends or wraps an answer aside. A question that no model matches has stumped the panel.
+  ignot does not check the author's answer, so a wrong key marks every model wrong.
+
+```sh
+ignot stump collect stump-2026-12-03 --contract <StumpBox> --from-block <block>   # after 14:00 UTC
+ignot run exams/stump-2026-12-03 --models <the panel> --track same-budget --budget 0.02
+ignot verify exams/stump-2026-12-03
+ignot stump review exams/stump-2026-12-03 --model <a model>                       # before it is published
+```
+
+`collect` reads the chain as of its newest block, and refuses while that block is from before the round's deadline:
+until then a question can still arrive. It reads the round's `Submitted` events up to that block, checks that they
+are as many as StumpBox counted for the round at that block, opens each one with the round's signature, screens it,
+and writes `submissions.json`. `--content-check <model>` adds the content check, through OpenRouter. `run` puts the
+questions that passed to the panel on the same-budget track. `verify` checks the round as it checks an exam: every
+ciphertext against the hash the chain recorded, every verdict of the fixed rules screened again, every mark, the
+stumped questions and the root; a round whose questions passed fails until their answers are published. The content
+check's verdicts are listed as the model gave them; they cannot be asked again and come out the same. `review` is
+the last check before a round goes public: a model reads each question that passed, its key and every model's whole
+reply, as data, and the command prints `CLEAN`, or `HOLD` and the ids of the questions to hold back, never a text.
+
+StumpBox is at [`0xeA9fa1afeE58D4A5dF4AA42c55A0c6523ab1e759`](https://robinhoodchain.blockscout.com/address/0xeA9fa1afeE58D4A5dF4AA42c55A0c6523ab1e759) on Robinhood Chain.
+`verify` also reads from the chain that StumpBox took exactly the listed submissions, in that order.
+
 ## How the seal works
 
 A sealed file is an age file. age encrypts the data under a fresh key; ignot wraps that key with identity-based
@@ -182,7 +221,8 @@ the open round. The pages make the checks themselves, in the browser, with the e
 exam, seal a file of your own, and run the whole verifier on an exam. Nothing a reader seals or opens there is
 sent anywhere.
 
-The build also publishes the exam folders as they are under `/exams/`, with one index at `/api/exams.json`.
+The build also publishes the exam folders as they are under `/exams/`, with one index at `/api/exams.json`, and the
+Stump rounds' folders beside them, with their index at `/api/stumps.json`.
 
 On the development server two query parameters help when working on the first screen:
 `?at=2026-11-24T13:59:50Z` shows the page at another moment, and `?open=1.4` holds the opening at that many
@@ -191,17 +231,18 @@ seconds so one frame can be looked at. Neither exists in a build.
 ## Token
 
 $IGNOT runs on Robinhood Chain (chain id 4663) at `0x6CB26c30326A4598489B34e4D2550d6455f16630`
-([explorer](https://robinhoodchain.blockscout.com/token/0x6CB26c30326A4598489B34e4D2550d6455f16630)). Its one use will be Stump: StumpBox, below,
-is written and tested, and is not deployed yet.
+([explorer](https://robinhoodchain.blockscout.com/token/0x6CB26c30326A4598489B34e4D2550d6455f16630)). Its one use is Stump: StumpBox, below, takes
+the burn for every question.
 
 ## Contracts
 
 - [`ExamSeals.sol`](contracts/src/ExamSeals.sol): the sealer records an exam's hashes and drand round, which is
   only possible while that round is still ahead, and records the results root once, which is only possible after
   the round has opened. It holds no funds and cannot be upgraded.
-- [`StumpBox.sol`](contracts/src/StumpBox.sol): anyone can add a question to an upcoming exam by burning a fixed
-  amount of a token. The question arrives already sealed by its author. The burn goes straight from the sender to
-  the dead address; the contract never holds tokens. Not deployed yet.
+- [`StumpBox.sol`](contracts/src/StumpBox.sol): anyone can add a question to an upcoming Stump round by burning a
+  fixed amount of a token, at most 10 questions per round. The question arrives already sealed by its author. The
+  burn goes straight from the sender to the dead address; the contract never holds tokens. At
+  [`0xeA9fa1afeE58D4A5dF4AA42c55A0c6523ab1e759`](https://robinhoodchain.blockscout.com/address/0xeA9fa1afeE58D4A5dF4AA42c55A0c6523ab1e759).
 
 ## Limits
 
@@ -231,7 +272,7 @@ crates/ignot-cli    the `ignot` command: files, drand relays, a chain node, the 
 crates/ignot-wasm   the engine for browsers
 site                the website; its pages run the engine in the reader's browser
 contracts           ExamSeals and StumpBox, with Foundry tests
-exams               sealed and opened exams
+exams               sealed and opened exams, and Stump rounds
 ```
 
 ## License

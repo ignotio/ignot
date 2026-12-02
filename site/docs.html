@@ -71,6 +71,14 @@ ignot verify exams/2026-w48</code></pre>
   answers/        every raw reply, one file for each model
   results.json    the scores of each track, and the Merkle root</code></pre>
     <p>Hashes are SHA-256. A leaf of the tree holds every field of one answer's record, with the reply replaced by its hash. Money is counted in whole billionths of a dollar, so no sum rounds.</p>
+    <p>A <a href="/stump.html">Stump</a> round has a folder of its own, named after the UTC date it opens at 14:00. Its questions were sealed one by one by their authors and sent to StumpBox, so it has no manifest and no sealed paper:</p>
+    <pre><code>exams/stump-2026-12-03/
+  submissions.json   every submission, in order: its transaction,
+                     its sealed text, and what the screen made of it
+  answers/           every raw reply, one file for each model
+  results.json       each question, its author's answer and every
+                     model's, the stumped ones, and the Merkle root</code></pre>
+    <p>A withheld submission is listed with its reason, and its text is not repeated: anyone can open it from its ciphertext with the round's signature. A round in which no submission passed the screen is never put to the panel, and has <code>submissions.json</code> alone. <code>ignot verify</code> checks a round's folder as it checks an exam's.</p>
 
     <h2 id="seal">Seal your own files</h2>
     <pre><code>ignot seal-file notes.txt --open +10m
@@ -78,7 +86,7 @@ ignot open-file notes.txt.age --out opened.txt</code></pre>
     <p><code>--open</code> takes a time such as <code>2026-12-03T14:00:00Z</code> or a delay such as <code>+90m</code>, <code>+6h</code> or <code>+2d</code>. The second command fails until the time has passed. The file is a standard tlock ciphertext, so other tlock tools open it too. The <a href="/#seal">home page</a> does the same thing without a terminal.</p>
 
     <h2 id="api">Read it from a script</h2>
-    <p>The site serves the exam folders as they are, and one index of them. Nothing needs a key.</p>
+    <p>The site serves the exam and Stump folders as they are, with an index of each. Nothing needs a key.</p>
     <pre><code><span class="dim"># the index: every manifest, every results file, every path</span>
 GET /api/exams.json
 <span class="dim"># the folders, as they are</span>
@@ -86,12 +94,17 @@ GET /exams/pilot-01/manifest.json
 GET /exams/pilot-01/exam.age
 GET /exams/pilot-00/exam.json
 GET /exams/pilot-00/results.json
-GET /exams/pilot-00/answers/&lt;model&gt;.json</code></pre>
+GET /exams/pilot-00/answers/&lt;model&gt;.json
+<span class="dim"># the Stump rounds: each one's counts and every path</span>
+GET /api/stumps.json
+GET /exams/stump-2026-12-03/submissions.json
+GET /exams/stump-2026-12-03/results.json
+GET /exams/stump-2026-12-03/answers/&lt;model&gt;.json</code></pre>
 
     <h2 id="contracts">The contracts</h2>
     <p><b>ExamSeals</b> records a seal while its round is still in the future, and a results root only after the round has opened. It holds no funds and cannot be upgraded.</p>
-    <p><b>StumpBox</b> takes a fixed burn, sent straight to the dead address, for one sealed question of at most 4,096 bytes. It never holds a token.</p>
-    <p>Both are in the repository with their tests. Their addresses are listed here when they are deployed.</p>
+    <p><b>StumpBox</b> takes a fixed burn, sent straight to the dead address, for one sealed question of at most 4,096 bytes, and at most 10 questions a round. It never holds a token.</p>
+    <p>Both are in the repository with their tests. StumpBox is at <a href="https://robinhoodchain.blockscout.com/address/0xeA9fa1afeE58D4A5dF4AA42c55A0c6523ab1e759"><code>0xeA9fa1afeE58D4A5dF4AA42c55A0c6523ab1e759</code></a> on Robinhood Chain; ExamSeals is not deployed yet.</p>
   </div>
   <nav class="toc" aria-label="On this page">
     <a href="#run">Build it</a>

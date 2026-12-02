@@ -9,14 +9,15 @@ use std::process::Command as Process;
 use anyhow::{Context, Result, bail};
 use ignot_core::budget::{COST_DECIMALS, Track, format_amount, most_prompt_tokens, parse_amount};
 use ignot_core::drand::{self, Beacon};
-use ignot_core::exam::{Exam, Recipe, default_mix, make_exam, parse_mix};
+use ignot_core::exam::{Exam, Recipe, chain_exam_id, default_mix, make_exam, parse_mix};
 use ignot_core::hash::{same_hex, sha256_hex, to_hex};
 use ignot_core::results::{AnswerFile, AnswerRecord, Results, build_results, valid_model};
 use ignot_core::seal::{Manifest, open_exam, seal_exam};
+use ignot_core::stump::{Round, RoundEvidence, RoundResults, Witness, round_results, verify_round};
 use ignot_core::verify::{Evidence, Receipts, Report, State, verify_exam};
 use ignot_core::{chain, date, timelock};
 
-use crate::args::{ChainArgs, Command, Tracks};
+use crate::args::{ChainArgs, Command, StumpCommand, Tracks};
 use crate::files::{self, paths};
 use crate::net::{Node, World, fetch_beacon, peek_beacon};
 use crate::one_line;
@@ -24,21 +25,23 @@ use crate::run::{
     Plan, SYSTEM, Terms, dollars, fetch_pricing, journal_answers, journal_start, merge_answers, run_exam,
     set_aside_unanswered,
 };
+use crate::stump::count_call;
 
 /// Where lines for the person at the terminal go.
 pub type Out<'a> = &'a mut (dyn Write + Send);
 
+/// The contracts whose records the checks trust: the ones in the engine's source, once they are deployed.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Trust {
+    /// The record contract of exams' seals and results.
+    pub record: Option<chain::Record>,
+    /// The StumpBox, which takes the questions of Stump rounds.
+    pub stump_box: Option<chain::Record>,
+}
+
 /// Runs a command. `Ok(false)` means it ran and the answer is no: an exam failed its checks, or a model that
 /// was to be asked could not be reached.
-///
-/// `record` is the record contract the checks trust: the one in the engine's source, when there is one.
-pub fn run(
-    command: Command,
-    world: &dyn World,
-    api_key: Option<&str>,
-    record: Option<chain::Record>,
-    out: Out,
-) -> Result<bool> {
+pub fn run(command: Command, world: &dyn World, api_key: Option<&str>, trust: Trust, out: Out) -> Result<bool> {
     match command {
         Command::Make { id, title, seed, mix, commit, out: path } => {
             make(world, out, id, title, seed, mix, commit, path)?
@@ -63,13 +66,19 @@ pub fn run(
             return run_models(world, out, &dir, &models, tracks, &budget, effort.name(), concurrency, api_key);
         }
         Command::Verify { dir, chain } => {
-            let (report, note) = verify_dir(world, &dir, &chain, record)?;
+            let (report, note) = verify_dir(world, &dir, &chain, trust)?;
             print_report(out, &dir, &report, note.as_deref())?;
             return Ok(report.ok);
         }
-        Command::VerifyAll { root, chain } => return verify_all(world, out, &root, &chain, record),
+        Command::VerifyAll { root, chain } => return verify_all(world, out, &root, &chain, trust),
         Command::SealFile { file, open, out: path } => seal_file(world, out, &file, &open, path)?,
         Command::OpenFile { file, out: path } => open_file(world, out, &file, path)?,
+        Command::Stump { command: StumpCommand::Collect(collect) } => {
+            crate::stump::collect(world, out, api_key, &collect)?;
+        }
+        Command::Stump { command: StumpCommand::Review(review) } => {
+            return crate::stump::review(world, out, api_key, &review);
+        }
     }
     Ok(true)
 }
@@ -195,7 +204,7 @@ fn seal(world: &dyn World, out: Out, source: &Path, when: &str, dir: Option<Path
 }
 
 /// The signature of a round, fetched and checked. Refuses while the round is still ahead.
-fn beacon_for(world: &dyn World, round: u64) -> Result<Beacon> {
+pub(crate) fn beacon_for(world: &dyn World, round: u64) -> Result<Beacon> {
     let opens = drand::round_time(round)?;
     let answer = if world.now_ms() < opens {
         // The clock on this machine may be behind. A relay that has the signature already settles it.
@@ -227,8 +236,42 @@ fn open(world: &dyn World, out: Out, dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// What a run puts to the panel: an opened exam, or the questions of a Stump round that passed its screen.
+struct Sitting {
+    exam: Exam,
+    /// The hash of what is asked, which the journal of a run that was cut short must carry.
+    hash: String,
+    /// The round, when it is one.
+    round: Option<Round>,
+    answers: Option<Vec<String>>,
+    results: Option<String>,
+}
+
+fn sitting(dir: &Path) -> Result<Sitting> {
+    let at = paths(dir);
+    if !at.manifest.is_file() {
+        let round = Round::parse(&files::read_text(&at.submissions)?)
+            .with_context(|| format!("{} is not a Stump round's submissions", at.submissions.display()))?;
+        let exam = round.exam()?;
+        let hash = sha256_hex(exam.bytes()?.as_bytes());
+        let (answers, results) = (files::load_answers(dir)?, files::read_if_there(&at.results)?);
+        return Ok(Sitting { exam, hash, round: Some(round), answers, results });
+    }
+    let stored = files::load(dir)?;
+    let manifest = Manifest::parse(&stored.manifest)?;
+    let Some(exam_text) = stored.exam else { bail!("open the exam first: {} has no exam.json", dir.display()) };
+    if !same_hex(&sha256_hex(exam_text.trim_end().as_bytes()), &manifest.plaintext_sha256) {
+        bail!("exam.json in {} is not the exam that was sealed", dir.display());
+    }
+    let exam = Exam::parse(exam_text.trim_end())?;
+    Ok(Sitting { exam, hash: manifest.plaintext_sha256, round: None, answers: stored.answers, results: stored.results })
+}
+
 /// Asks models an opened exam and saves their answers and the scores. Returns whether every model that was
 /// to be asked could be reached.
+///
+/// A Stump round is run the same way, on the same-budget track only; its `results.json` also says, question by
+/// question, which models gave the author's answer.
 ///
 /// An answer that was paid for is never asked for again: what the folder holds, and what the journal of a run
 /// that was cut short holds, is taken over, and only the questions that are missing or whose request failed
@@ -249,7 +292,7 @@ fn run_models(
     // system's, so a run that is killed lets go of it, and it is on a file of its own: on some systems a locked
     // file cannot be read, even by the process that locked it.
     let at = paths(dir);
-    if !at.manifest.is_file() {
+    if !at.manifest.is_file() && !at.submissions.is_file() {
         bail!("cannot read {}: no exam is in {}", at.manifest.display(), dir.display());
     }
     let held = fs::OpenOptions::new()
@@ -267,27 +310,38 @@ fn run_models(
             dir.display()
         )?,
     }
-    let stored = files::load(dir)?;
-    let manifest = Manifest::parse(&stored.manifest)?;
-    let Some(exam_text) = stored.exam else { bail!("open the exam first: {} has no exam.json", dir.display()) };
-    if !same_hex(&sha256_hex(exam_text.trim_end().as_bytes()), &manifest.plaintext_sha256) {
-        bail!("exam.json in {} is not the exam that was sealed", dir.display());
+    // Let go of the lock as this run ends, not when the file is closed: a program started meanwhile shares the
+    // file until it is under way, and the lock holds while any copy of it is open.
+    struct Unlock<'a>(&'a fs::File);
+    impl Drop for Unlock<'_> {
+        fn drop(&mut self) {
+            let _ = self.0.unlock();
+        }
     }
-    let exam = Exam::parse(exam_text.trim_end())?;
+    let _unlock = Unlock(&held);
+    let Sitting { exam, hash, round, answers, results } = sitting(dir)?;
     let budget = parse_amount(budget, COST_DECIMALS).context("--budget")?;
-    let before: Vec<AnswerFile> = stored
-        .answers
-        .unwrap_or_default()
-        .iter()
-        .map(|text| AnswerFile::parse(text))
-        .collect::<ignot_core::Result<_>>()?;
-    if let Some(earlier) = stored.results.as_deref().map(Results::parse).transpose()?
-        && earlier.budget_nano_usd != budget
+    if round.is_some() && tracks != [Track::SameBudget] {
+        bail!("a Stump round is put to the panel on the same-budget track only: run it with --track same-budget");
+    }
+    let before: Vec<AnswerFile> =
+        answers.unwrap_or_default().iter().map(|text| AnswerFile::parse(text)).collect::<ignot_core::Result<_>>()?;
+    let earlier = match (results.as_deref(), &round) {
+        (Some(text), Some(_)) => Some(RoundResults::parse(text)?.budget_nano_usd),
+        (Some(text), None) => Some(Results::parse(text)?.budget_nano_usd),
+        (None, _) => None,
+    };
+    if let Some(earlier) = earlier
+        && earlier != budget
     {
         bail!(
             "this exam was run with a budget of ${} a question; one exam has one budget",
-            format_amount(earlier.budget_nano_usd, COST_DECIMALS)
+            format_amount(earlier, COST_DECIMALS)
         );
+    }
+    if exam.questions.is_empty() {
+        writeln!(out, "no question of {} passed the screen: nothing is asked", exam.id)?;
+        return Ok(true);
     }
     let mut asked: Vec<String> = models.iter().map(|model| model.trim().to_string()).collect();
     asked.sort();
@@ -298,8 +352,9 @@ fn run_models(
     // Whatever could refuse this run is checked now, before a single request is paid for: the answers already
     // in the folder must stand on their own, and every model must get a file name of its own.
     if !before.is_empty() {
-        build_results(&exam, &before, budget)
-            .context("the answers already in this folder do not check out, so nothing was asked")?;
+        let refused = "the answers already in this folder do not check out, so nothing was asked";
+        build_results(&exam, &before, budget).context(refused)?;
+        round.as_ref().map(|round| round_results(round, &exam, &before, budget)).transpose().context(refused)?;
     }
     let mut everyone: Vec<&str> = before.iter().map(|file| file.model.as_str()).collect();
     everyone.extend(asked.iter().map(String::as_str));
@@ -307,12 +362,8 @@ fn run_models(
     let plan = Plan { exam: &exam, models: &asked, tracks, budget, effort, concurrency, api_key };
     // A run that was cut short left the answers it had in its journal.
     let journal_path = paths(dir).journal;
-    let terms = Terms {
-        exam_id: exam.id.clone(),
-        plaintext_sha256: manifest.plaintext_sha256.clone(),
-        budget_nano_usd: budget,
-        effort: effort.to_string(),
-    };
+    let terms =
+        Terms { exam_id: exam.id.clone(), plaintext_sha256: hash, budget_nano_usd: budget, effort: effort.to_string() };
     let journaled = match files::read_journal(&journal_path)? {
         Some(text) => journal_answers(&text, &terms, &plan).with_context(|| {
             format!(
@@ -365,9 +416,14 @@ fn run_models(
     } else {
         let answers = merge_answers(&exam.id, before, fresh);
         let results = build_results(&exam, &answers, budget)?;
+        let by_question = round.as_ref().map(|round| round_results(round, &exam, &answers, budget)).transpose()?;
+        let published = match &by_question {
+            Some(by_question) => files::pretty(by_question)?,
+            None => files::pretty(&results)?,
+        };
         files::save_answers(dir, &answers)?;
-        files::replace(&paths(dir).results, files::pretty(&results)?.as_bytes())?;
-        Some(results)
+        files::replace(&paths(dir).results, published.as_bytes())?;
+        Some((results, by_question))
     };
     // Whatever the journal held is saved now, or was no answer at all.
     match fs::remove_file(&journal_path) {
@@ -385,7 +441,7 @@ fn run_models(
             track.name()
         )?;
     }
-    let Some(results) = saved else {
+    let Some((results, by_question)) = saved else {
         writeln!(out, "nothing was saved")?;
         return Ok(false);
     };
@@ -398,6 +454,11 @@ fn run_models(
         for score in &scores.models {
             writeln!(out, "  {:>3}/{}  {}  {}", score.correct, score.total, dollars(score.cost_nano_usd), score.model)?;
         }
+    }
+    if let Some(by_question) = &by_question {
+        let stumped: Vec<&str> = by_question.questions.iter().filter(|q| q.stumped).map(|q| q.id.as_str()).collect();
+        let which = if stumped.is_empty() { String::new() } else { format!(": {}", stumped.join(", ")) };
+        writeln!(out, "\nstumped {} of {} questions{which}", stumped.len(), by_question.questions.len())?;
     }
     match failed {
         0 => {}
@@ -417,29 +478,33 @@ fn run_models(
     Ok(unanswered.is_empty())
 }
 
-/// Checks one exam's folder. Also returns why the round's signature could not be fetched, when it could not.
-fn verify_dir(
-    world: &dyn World,
-    dir: &Path,
-    chain: &ChainArgs,
-    record: Option<chain::Record>,
-) -> Result<(Report, Option<String>)> {
-    let stored = files::load(dir)?;
-    let manifest = Manifest::parse(&stored.manifest)
-        .with_context(|| format!("{} is not a manifest", paths(dir).manifest.display()))?;
-    // Past the round's time a missing signature is a failed check, so relays that cannot be reached show up
-    // in the report instead of ending the run. Before it, by the clock on this machine, the relays are asked
-    // once all the same: that clock may be behind, and an exam that has opened must not read as one that
-    // leaked.
-    let due = drand::round_time(manifest.open_round).is_ok_and(|opens| world.now_ms() >= opens);
-    let (beacon, relay_problem) = if due {
-        match fetch_beacon(world, manifest.open_round) {
+/// The answer of a relay with a round's signature, or why there is none. Past the round's time a missing
+/// signature is a failed check, so relays that cannot be reached show up in the report instead of ending the
+/// run. Before it, by the clock on this machine, the relays are asked once all the same: that clock may be behind.
+fn signature(world: &dyn World, round: u64) -> (Option<String>, Option<String>) {
+    let due = drand::round_time(round).is_ok_and(|opens| world.now_ms() >= opens);
+    if due {
+        match fetch_beacon(world, round) {
             Ok(beacon) => (Some(beacon), None),
             Err(e) => (None, Some(e.to_string())),
         }
     } else {
-        (peek_beacon(world, manifest.open_round), None)
-    };
+        (peek_beacon(world, round), None)
+    }
+}
+
+/// Checks one exam's or Stump round's folder. Also returns why the round's signature could not be fetched, when
+/// it could not.
+fn verify_dir(world: &dyn World, dir: &Path, chain: &ChainArgs, trust: Trust) -> Result<(Report, Option<String>)> {
+    if !paths(dir).manifest.exists() && paths(dir).submissions.exists() {
+        return verify_round_dir(world, dir, chain, trust.stump_box);
+    }
+    let record = trust.record;
+    let stored = files::load(dir)?;
+    let manifest = Manifest::parse(&stored.manifest)
+        .with_context(|| format!("{} is not a manifest", paths(dir).manifest.display()))?;
+    // An exam that has opened must not read as one that leaked because the clock here is behind.
+    let (beacon, relay_problem) = signature(world, manifest.open_round);
     // Receipts are read only from the chain of the record contract. A manifest that points anywhere else
     // fails its check without a node being asked.
     let (mut seal_receipt, mut publish_receipt) = (None, None);
@@ -462,6 +527,48 @@ fn verify_dir(
         record,
     };
     Ok((verify_exam(&evidence)?, relay_problem))
+}
+
+/// Checks a Stump round's folder: its submissions against the chain and drand, and its answers and results.
+fn verify_round_dir(
+    world: &dyn World,
+    dir: &Path,
+    chain: &ChainArgs,
+    stump_box: Option<chain::Record>,
+) -> Result<(Report, Option<String>)> {
+    let at = paths(dir);
+    let text = files::read_text(&at.submissions)?;
+    let round = Round::parse(&text)
+        .with_context(|| format!("{} is not a Stump round's submissions", at.submissions.display()))?;
+    let (beacon, relay_problem) = signature(world, round.open_round);
+    // Events are read only from the StumpBox this version trusts. A round that names anything else fails its
+    // check without a node being asked.
+    let trusted = stump_box
+        .filter(|record| record.chain_id == round.chain.chain_id && same_hex(record.contract, &round.chain.contract));
+    // The StumpBox's count of the round's submissions, and the receipt of every listed one. The count is read at
+    // the newest block: a round its sealer opened again after it ran counts more than it lists, and fails.
+    let witness = match trusted.filter(|_| !chain.no_chain) {
+        None => None,
+        Some(record) => {
+            let node =
+                Node::connect(world, chain.rpc.as_deref().or(chain::log_node(record.chain_id)), record.chain_id)?;
+            let count = node.call(record.contract, &count_call(&chain_exam_id(&round.id)), None)?;
+            let receipts = round.submissions.iter().map(|s| node.receipt(&s.tx_hash)).collect::<Result<Vec<_>>>()?;
+            Some((count, receipts))
+        }
+    };
+    let (answers, results) = (files::load_answers(dir)?, files::read_if_there(&at.results)?);
+    let evidence = RoundEvidence {
+        submissions: &text,
+        beacon: beacon.as_deref(),
+        answers: answers.as_ref().map(|files| files.iter().map(String::as_str).collect()),
+        results: results.as_deref(),
+        chain: witness
+            .as_ref()
+            .map(|(count, receipts)| Witness { count, receipts: receipts.iter().map(String::as_str).collect() }),
+        stump_box,
+    };
+    Ok((verify_round(&evidence)?, relay_problem))
 }
 
 fn print_report(out: Out, dir: &Path, report: &Report, note: Option<&str>) -> Result<()> {
@@ -500,19 +607,13 @@ fn print_report(out: Out, dir: &Path, report: &Report, note: Option<&str>) -> Re
     Ok(())
 }
 
-fn verify_all(
-    world: &dyn World,
-    out: Out,
-    root: &Path,
-    chain: &ChainArgs,
-    record: Option<chain::Record>,
-) -> Result<bool> {
+fn verify_all(world: &dyn World, out: Out, root: &Path, chain: &ChainArgs, trust: Trust) -> Result<bool> {
     let mut dirs = Vec::new();
     match fs::read_dir(root) {
         Ok(entries) => {
             for entry in entries {
                 let dir = entry.with_context(|| format!("cannot list {}", root.display()))?.path();
-                if paths(&dir).manifest.exists() {
+                if paths(&dir).manifest.exists() || paths(&dir).submissions.exists() {
                     dirs.push(dir);
                 }
             }
@@ -523,7 +624,7 @@ fn verify_all(
     dirs.sort();
     let mut passed = 0;
     for dir in &dirs {
-        match verify_dir(world, dir, chain, record) {
+        match verify_dir(world, dir, chain, trust) {
             Ok((report, note)) => {
                 print_report(out, dir, &report, note.as_deref())?;
                 passed += usize::from(report.ok);
@@ -599,7 +700,7 @@ mod tests {
     fn ignot_trusting(record: Option<chain::Record>, world: &Scripted, line: &[&str]) -> Result<(bool, String)> {
         let cli = Cli::try_parse_from(std::iter::once("ignot").chain(line.iter().copied()))?;
         let mut printed = Vec::new();
-        let passed = run(cli.command, world, Some("test-key"), record, &mut printed)?;
+        let passed = run(cli.command, world, Some("test-key"), Trust { record, stump_box: None }, &mut printed)?;
         Ok((passed, String::from_utf8(printed)?))
     }
 
@@ -887,7 +988,7 @@ mod tests {
         assert_eq!(world.posts.load(std::sync::atomic::Ordering::SeqCst), 0);
         assert!(!scratch.path("exams/pilot/answers").exists() && !scratch.path("exams/pilot/results.json").exists());
         let cli = Cli::try_parse_from(["ignot", "run", &dir, "--models", "a/good"]).unwrap();
-        let error = run(cli.command, &world, None, None, &mut Vec::new()).unwrap_err().to_string();
+        let error = run(cli.command, &world, None, Trust::default(), &mut Vec::new()).unwrap_err().to_string();
         assert!(error.contains("OPENROUTER_API_KEY"), "{error}");
         // A panel file works like --models.
         fs::write(&panel, "[\"b/bad\"]").unwrap();

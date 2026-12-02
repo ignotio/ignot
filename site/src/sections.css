@@ -1095,14 +1095,6 @@ code {
   font: 500 clamp(1.05rem, 1.3vw, 1.2rem) / 1.4 var(--sans);
   border-bottom: 1px solid rgb(1 16 23 / 0.3);
 }
-.state {
-  display: inline-block;
-  margin-top: 24px;
-  padding: 11px 15px;
-  font: 600 15px/1 var(--sans);
-  color: var(--paper);
-  background: var(--ink);
-}
 
 /* ---- Do not take our word for it: the checks run by themselves when they come into view, and the heading stays
    beside them while they are read */
@@ -1208,6 +1200,9 @@ code {
 .ca [aria-live] {
   min-width: 6ch; /* room for "Copied", so nothing moves when it shows */
   font: 400 13px/1.4 var(--mono);
+}
+.stump-go {
+  margin-top: 24px;
 }
 .stump .ca {
   margin-top: 26px;

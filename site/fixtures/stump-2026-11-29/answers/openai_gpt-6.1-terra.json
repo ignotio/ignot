@@ -1,0 +1,64 @@
+{
+  "format": 1,
+  "examId": "stump-2026-11-29",
+  "model": "openai/gpt-6.1-terra",
+  "records": [
+    {
+      "model": "openai/gpt-6.1-terra",
+      "track": "same-budget",
+      "questionId": "q01",
+      "raw": "Working it through.\nANSWER: Canberra",
+      "extracted": "Canberra",
+      "correct": true,
+      "costNanoUsd": 6241000,
+      "promptTokens": 140,
+      "completionTokens": 980,
+      "maxTokens": 4000,
+      "latencyMs": 2700,
+      "finishReason": "stop"
+    },
+    {
+      "model": "openai/gpt-6.1-terra",
+      "track": "same-budget",
+      "questionId": "q02",
+      "raw": "Working it through.\nANSWER: 20",
+      "extracted": "20",
+      "correct": false,
+      "costNanoUsd": 6241000,
+      "promptTokens": 140,
+      "completionTokens": 980,
+      "maxTokens": 4000,
+      "latencyMs": 2700,
+      "finishReason": "stop"
+    },
+    {
+      "model": "openai/gpt-6.1-terra",
+      "track": "same-budget",
+      "questionId": "q03",
+      "raw": "Working it through.\nANSWER: e",
+      "extracted": "e",
+      "correct": true,
+      "costNanoUsd": 6241000,
+      "promptTokens": 140,
+      "completionTokens": 980,
+      "maxTokens": 4000,
+      "latencyMs": 2700,
+      "finishReason": "stop"
+    },
+    {
+      "model": "openai/gpt-6.1-terra",
+      "track": "same-budget",
+      "questionId": "q04",
+      "raw": "",
+      "extracted": "",
+      "correct": false,
+      "costNanoUsd": 0,
+      "promptTokens": 0,
+      "completionTokens": 0,
+      "maxTokens": 4000,
+      "latencyMs": 1200,
+      "finishReason": null,
+      "error": "HTTP 502: upstream connect error"
+    }
+  ]
+}

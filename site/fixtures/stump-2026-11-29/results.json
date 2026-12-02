@@ -1,0 +1,274 @@
+{
+  "format": 1,
+  "id": "stump-2026-11-29",
+  "budgetNanoUsd": 20000000,
+  "questions": [
+    {
+      "id": "q01",
+      "txHash": "0x76b1e7b4941a19686ecc139cdf7805f4ee12498b654ecd43a7f79a47c3657615",
+      "submitter": "0xe7585104d3344f807120a4d072bec21e1faa65b0",
+      "question": "What is the capital of Australia? One word.",
+      "answer": "Canberra",
+      "answers": [
+        {
+          "model": "anthropic/claude-fable-5.2",
+          "extracted": "Canberra",
+          "correct": true,
+          "costNanoUsd": 9412000,
+          "error": null
+        },
+        {
+          "model": "anthropic/claude-haiku-5.5",
+          "extracted": "Canberra",
+          "correct": true,
+          "costNanoUsd": 1833000,
+          "error": null
+        },
+        {
+          "model": "deepseek/deepseek-v4.1-flash",
+          "extracted": "Canberra",
+          "correct": true,
+          "costNanoUsd": 418000,
+          "error": null
+        },
+        {
+          "model": "google/gemini-4-neon",
+          "extracted": "Canberra",
+          "correct": true,
+          "costNanoUsd": 1157000,
+          "error": null
+        },
+        {
+          "model": "openai/gpt-6-luna",
+          "extracted": "Canberra",
+          "correct": true,
+          "costNanoUsd": 2986000,
+          "error": null
+        },
+        {
+          "model": "openai/gpt-6.1-terra",
+          "extracted": "Canberra",
+          "correct": true,
+          "costNanoUsd": 6241000,
+          "error": null
+        }
+      ],
+      "correct": 6,
+      "stumped": false
+    },
+    {
+      "id": "q02",
+      "txHash": "0x047883e1dede8ad990bf9e6c23f461607479df31115f0851038e486c70e6d7ba",
+      "submitter": "0x7f50e970833ca5ac0f3fe63a1075174244528eee",
+      "question": "How many times does the digit 1 appear when you write out every whole number from 1 to 100? Answer with a number.",
+      "answer": "21",
+      "answers": [
+        {
+          "model": "anthropic/claude-fable-5.2",
+          "extracted": "20",
+          "correct": false,
+          "costNanoUsd": 9412000,
+          "error": null
+        },
+        {
+          "model": "anthropic/claude-haiku-5.5",
+          "extracted": "",
+          "correct": false,
+          "costNanoUsd": 0,
+          "error": "the budget does not buy a useful answer from this model"
+        },
+        {
+          "model": "deepseek/deepseek-v4.1-flash",
+          "extracted": "20",
+          "correct": false,
+          "costNanoUsd": 418000,
+          "error": null
+        },
+        {
+          "model": "google/gemini-4-neon",
+          "extracted": "11",
+          "correct": false,
+          "costNanoUsd": 1157000,
+          "error": null
+        },
+        {
+          "model": "openai/gpt-6-luna",
+          "extracted": "12",
+          "correct": false,
+          "costNanoUsd": 2986000,
+          "error": null
+        },
+        {
+          "model": "openai/gpt-6.1-terra",
+          "extracted": "20",
+          "correct": false,
+          "costNanoUsd": 6241000,
+          "error": null
+        }
+      ],
+      "correct": 0,
+      "stumped": true
+    },
+    {
+      "id": "q03",
+      "txHash": "0xcb4e32029dc9a90c66ed4fc4140aee011ab69d4d92d52b179df1bfde18a99315",
+      "submitter": "0xe7585104d3344f807120a4d072bec21e1faa65b0",
+      "question": "Spell the word bookkeeper backwards. What is the fourth letter of the result?",
+      "answer": "e",
+      "answers": [
+        {
+          "model": "anthropic/claude-fable-5.2",
+          "extracted": "e",
+          "correct": true,
+          "costNanoUsd": 9412000,
+          "error": null
+        },
+        {
+          "model": "anthropic/claude-haiku-5.5",
+          "extracted": "e",
+          "correct": true,
+          "costNanoUsd": 1833000,
+          "error": null
+        },
+        {
+          "model": "deepseek/deepseek-v4.1-flash",
+          "extracted": "e",
+          "correct": true,
+          "costNanoUsd": 418000,
+          "error": null
+        },
+        {
+          "model": "google/gemini-4-neon",
+          "extracted": "p",
+          "correct": false,
+          "costNanoUsd": 1157000,
+          "error": null
+        },
+        {
+          "model": "openai/gpt-6-luna",
+          "extracted": "k",
+          "correct": false,
+          "costNanoUsd": 2986000,
+          "error": null
+        },
+        {
+          "model": "openai/gpt-6.1-terra",
+          "extracted": "e",
+          "correct": true,
+          "costNanoUsd": 6241000,
+          "error": null
+        }
+      ],
+      "correct": 4,
+      "stumped": false
+    },
+    {
+      "id": "q04",
+      "txHash": "0x3cbbeb4e0ee264d58ac276a9bcd5fc722f8b8c22980a1c6c00259dbeac0606ff",
+      "submitter": "0xe1de5cb4966d14f950513242716b866ff34f5cfd",
+      "question": "Name the only planet in our solar system that rolls around the Sun on its side. One word.",
+      "answer": "Uranus",
+      "answers": [
+        {
+          "model": "anthropic/claude-fable-5.2",
+          "extracted": "uranus",
+          "correct": true,
+          "costNanoUsd": 9412000,
+          "error": null
+        },
+        {
+          "model": "anthropic/claude-haiku-5.5",
+          "extracted": "Uranus",
+          "correct": true,
+          "costNanoUsd": 1833000,
+          "error": null
+        },
+        {
+          "model": "deepseek/deepseek-v4.1-flash",
+          "extracted": "Uranus",
+          "correct": true,
+          "costNanoUsd": 418000,
+          "error": null
+        },
+        {
+          "model": "google/gemini-4-neon",
+          "extracted": "Uranus.",
+          "correct": true,
+          "costNanoUsd": 1157000,
+          "error": null
+        },
+        {
+          "model": "openai/gpt-6-luna",
+          "extracted": "Uranus",
+          "correct": true,
+          "costNanoUsd": 2986000,
+          "error": null
+        },
+        {
+          "model": "openai/gpt-6.1-terra",
+          "extracted": "",
+          "correct": false,
+          "costNanoUsd": 0,
+          "error": "HTTP 502: upstream connect error"
+        }
+      ],
+      "correct": 5,
+      "stumped": false
+    }
+  ],
+  "models": [
+    {
+      "model": "deepseek/deepseek-v4.1-flash",
+      "correct": 3,
+      "total": 4,
+      "costNanoUsd": 1672000,
+      "costPerCorrectNanoUsd": 557333
+    },
+    {
+      "model": "anthropic/claude-haiku-5.5",
+      "correct": 3,
+      "total": 4,
+      "costNanoUsd": 5499000,
+      "costPerCorrectNanoUsd": 1833000
+    },
+    {
+      "model": "anthropic/claude-fable-5.2",
+      "correct": 3,
+      "total": 4,
+      "costNanoUsd": 37648000,
+      "costPerCorrectNanoUsd": 12549333
+    },
+    {
+      "model": "google/gemini-4-neon",
+      "correct": 2,
+      "total": 4,
+      "costNanoUsd": 4628000,
+      "costPerCorrectNanoUsd": 2314000
+    },
+    {
+      "model": "openai/gpt-6-luna",
+      "correct": 2,
+      "total": 4,
+      "costNanoUsd": 11944000,
+      "costPerCorrectNanoUsd": 5972000
+    },
+    {
+      "model": "openai/gpt-6.1-terra",
+      "correct": 2,
+      "total": 4,
+      "costNanoUsd": 18723000,
+      "costPerCorrectNanoUsd": 9361500
+    }
+  ],
+  "totals": {
+    "submissions": 9,
+    "withheld": 5,
+    "questions": 4,
+    "stumped": 1,
+    "answers": 24,
+    "correct": 15,
+    "costNanoUsd": 80114000
+  },
+  "leafCount": 24,
+  "resultsRoot": "0xf8ae64a9302e33b1d9022c86ee0c7a4edbd96454d726f39b308959ec93f709c1"
+}

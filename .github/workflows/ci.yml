@@ -24,7 +24,8 @@ jobs:
       - name: Test, including the trace programs that are run through python3
         run: cargo test --workspace --locked -- --include-ignored
       - name: Verify every published exam
-        run: cargo run --release --locked -p ignot-cli -- verify-all exams
+        # Without the chain: that check needs a node for logs, which may turn CI runners away. Anyone can run it locally.
+        run: cargo run --release --locked -p ignot-cli -- verify-all exams --no-chain
 
   oldest:
     runs-on: ubuntu-latest

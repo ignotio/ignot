@@ -1,0 +1,63 @@
+{
+  "format": 1,
+  "examId": "stump-2026-11-29",
+  "model": "openai/gpt-6-luna",
+  "records": [
+    {
+      "model": "openai/gpt-6-luna",
+      "track": "same-budget",
+      "questionId": "q01",
+      "raw": "Working it through.\nANSWER: Canberra",
+      "extracted": "Canberra",
+      "correct": true,
+      "costNanoUsd": 2986000,
+      "promptTokens": 140,
+      "completionTokens": 1020,
+      "maxTokens": 4000,
+      "latencyMs": 3050,
+      "finishReason": "stop"
+    },
+    {
+      "model": "openai/gpt-6-luna",
+      "track": "same-budget",
+      "questionId": "q02",
+      "raw": "Working it through.\nANSWER: 12",
+      "extracted": "12",
+      "correct": false,
+      "costNanoUsd": 2986000,
+      "promptTokens": 140,
+      "completionTokens": 1020,
+      "maxTokens": 4000,
+      "latencyMs": 3050,
+      "finishReason": "stop"
+    },
+    {
+      "model": "openai/gpt-6-luna",
+      "track": "same-budget",
+      "questionId": "q03",
+      "raw": "Working it through.\nANSWER: k",
+      "extracted": "k",
+      "correct": false,
+      "costNanoUsd": 2986000,
+      "promptTokens": 140,
+      "completionTokens": 1020,
+      "maxTokens": 4000,
+      "latencyMs": 3050,
+      "finishReason": "stop"
+    },
+    {
+      "model": "openai/gpt-6-luna",
+      "track": "same-budget",
+      "questionId": "q04",
+      "raw": "Working it through.\nANSWER: Uranus",
+      "extracted": "Uranus",
+      "correct": true,
+      "costNanoUsd": 2986000,
+      "promptTokens": 140,
+      "completionTokens": 1020,
+      "maxTokens": 4000,
+      "latencyMs": 3050,
+      "finishReason": "stop"
+    }
+  ]
+}
